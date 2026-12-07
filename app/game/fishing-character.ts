@@ -23,7 +23,7 @@ const rig: Record<Gender, {
     sleeve: "#e8c4a2", stripe: "#b66d79", skin: "#eaba8e",
   },
   male: {
-    width: 214, neck: [70, 126], shoulder: [53, 160], eyes: [[86, 67], [111, 56]],
+    width: 214, neck: [70, 126], shoulder: [53, 160], eyes: [[86, 69], [109, 64]],
     sleeve: "#e8d2a9", stripe: "#82906b", skin: "#e7b78a",
   },
 };

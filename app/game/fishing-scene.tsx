@@ -322,7 +322,7 @@ export default function FishingScene({ gender, motion, releasedCount }: {
     const context = element?.getContext("2d");
     if (!element || !context) return;
     const ctx = context;
-    const art = { boat: loadArt("rowboat"), character: loadArt(`character-${gender}`), bottle: loadArt("bottle") };
+    const art = { boat: loadArt("rowboat"), character: loadArt(`character-${gender}-rig`), bottle: loadArt("bottle") };
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
     const viewport: Surface = { width: 0, height: 0, ratio: 1 };
     const start = performance.now();
