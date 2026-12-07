@@ -3,13 +3,13 @@
 import { ArrowLeft, Heart, MessageCircle, PenLine, UserRoundPlus } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
-import { readReactions, readSentLetters } from "../activity";
+import { useState } from "react";
+import { type Reactions } from "../activity";
+import { logout } from "../auth/actions";
 import Brand from "../brand";
 import { characters, letters, type Letter } from "../letters";
 import { MusicToggle } from "../music";
-import { readProfile, type Profile } from "../profile";
+import { type Profile } from "../profile";
 
 const sections = [
   { id: "posts", name: "Đã viết", icon: PenLine, empty: "Bạn chưa viết tâm sự nào." },
@@ -38,28 +38,8 @@ function ActivityLetter({ letter, comments, connection }: { letter: Letter; comm
   );
 }
 
-export default function PersonalProfile() {
-  const router = useRouter();
-  const [profile, setProfile] = useState<Profile | null>(null);
-  const [posts, setPosts] = useState<string[]>([]);
-  const [reactions, setReactions] = useState<ReturnType<typeof readReactions>>({});
+export default function PersonalProfile({ profile, posts, reactions }: { profile: Profile; posts: string[]; reactions: Reactions }) {
   const [section, setSection] = useState<Section>("posts");
-
-  useEffect(() => {
-    const saved = readProfile();
-    if (!saved) {
-      router.replace("/");
-      return;
-    }
-    setProfile(saved);
-    function refreshActivity() {
-      setPosts(readSentLetters());
-      setReactions(readReactions());
-    }
-    refreshActivity();
-    window.addEventListener("storage", refreshActivity);
-    return () => window.removeEventListener("storage", refreshActivity);
-  }, [router]);
 
   const likes = letters.filter(({ id }) => reactions[id]?.liked);
   const discussed = letters.filter(({ id }) => reactions[id]?.comments.length);
@@ -76,7 +56,10 @@ export default function PersonalProfile() {
       <header className="site-header">
         <div className="header-inner">
           <Link href="/game" aria-label="Slow Dating, về vịnh"><Brand /></Link>
-          <MusicToggle className="icon-button" />
+          <div className="account-header-actions">
+            <MusicToggle className="icon-button" />
+            <form action={logout}><button type="submit" className="account-signout">Đăng xuất</button></form>
+          </div>
         </div>
       </header>
       <main className="personal-profile">
@@ -84,16 +67,14 @@ export default function PersonalProfile() {
         <section className="profile-panel" aria-labelledby="profile-title">
           <div className="profile-cover"><Image src="/art/bay.webp" alt="" fill unoptimized /></div>
           <div className="profile-identity">
-            {profile && (
-              <div className="profile-portrait">
-                <Image src={characters[profile.gender].portrait} width={88} height={88} unoptimized alt="" />
-              </div>
-            )}
+            <div className="profile-portrait">
+              <Image src={profile.avatarUrl ?? characters[profile.gender].portrait} width={88} height={88} unoptimized alt="" />
+            </div>
             <div className="profile-title">
               <p>Trang cá nhân</p>
-              <h1 id="profile-title">{profile?.name ?? "Nhật ký ở vịnh"}</h1>
+              <h1 id="profile-title">{profile.name}</h1>
             </div>
-            <Link href="/" className="button compose-button profile-edit"><PenLine size={15} aria-hidden="true" /> Đổi nhân vật</Link>
+            <Link href="/trang-ca-nhan/cai-dat" className="button compose-button profile-edit"><PenLine size={15} aria-hidden="true" /> Sửa hồ sơ</Link>
           </div>
           <div className="profile-nav" role="group" aria-label="Hoạt động ở vịnh">
             {sections.map(({ id, name, icon: Icon }) => (
@@ -120,7 +101,7 @@ export default function PersonalProfile() {
               </div>
             )}
           </section>
-          <p className="profile-storage">Hoạt động của bạn được lưu trên trình duyệt này.</p>
+          <p className="profile-storage">Hoạt động của bạn được lưu trong tài khoản Slow Dating.</p>
         </section>
       </main>
     </>

@@ -579,6 +579,34 @@ button, a, input { -webkit-tap-highlight-color: transparent; }
 .profile-connection { margin: 5px 0 0; color: #54775f; font-size: 12px; }
 .profile-storage { margin: 0; border-top: 1px solid #f0e9dd; padding: 11px 24px; color: var(--muted); font-size: 11px; }
 
+.account-shell .wizard-card { padding-block: 26px; }
+.account-shell .wizard-card h1 { font-size: clamp(33px, 5vw, 55px); }
+.account-form { min-width: 0; }
+.account-form .button:disabled { opacity: .62; }
+.registration-complete .wizard-description { margin-bottom: 10px; overflow-wrap: anywhere; }
+.registration-spam-hint { margin: 0 0 18px; color: var(--muted); font-size: 12px; }
+.account-notice { margin: 0 0 12px; padding: 9px 11px; border-radius: 8px; background: #ecf0e1; color: #42604e; font-size: 12px; }
+.account-links { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 9px; margin-top: 14px; }
+.account-links a, .account-text-link, .account-signout { color: #486f58; font-size: 12px; font-weight: 700; }
+.account-links a:hover, .account-text-link:hover, .account-signout:hover { text-decoration: underline; }
+.account-forgot { display: block; margin: -4px 0 12px; text-align: right; }
+.password-field { position: relative; }
+.password-field input { padding-right: 47px; }
+.password-toggle { position: absolute; bottom: 5px; right: 5px; height: 35px; width: 35px; }
+.account-header-actions { display: flex; align-items: center; gap: 8px; }
+.account-signout { border: 0; background: none; padding: 8px 0; }
+.settings-avatar { display: flex; align-items: center; gap: 10px; padding-bottom: 12px; margin-bottom: 13px; border-bottom: 1px solid #ece2d5; }
+.settings-avatar img { flex: none; border-radius: 13px; object-fit: cover; background: #e7eddd; }
+.settings-avatar .account-form { flex: 1; }
+.settings-avatar .name-field { margin-bottom: 5px; }
+.settings-avatar input { font-size: 11px; padding: 6px; min-height: 31px; }
+.settings-avatar .button { min-height: 33px; font-size: 11px; }
+.locked-gender { margin: 0 0 12px; font-size: 12px; }
+.locked-gender strong { margin-right: 5px; }
+.name-field select { width: 100%; min-height: 41px; padding: 7px 10px; border: 1px solid #e4dacb; border-radius: 9px; background: #fffcf7; color: var(--ink); font: inherit; }
+.settings-back { display: inline-block; margin-top: 11px; }
+.game-profile img { object-fit: cover; }
+
 @media (max-width: 770px) {
   .header-inner, .wizard-shell { width: calc(100% - 34px); }
   .wizard-shell { grid-template-columns: 1fr; max-width: 540px; min-height: 0; }

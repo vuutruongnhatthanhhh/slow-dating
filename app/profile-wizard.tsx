@@ -1,7 +1,6 @@
 "use client";
 
 import {
-  ArrowLeft,
   ArrowRight,
   Check,
   Heart,
@@ -11,17 +10,13 @@ import {
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import Brand from "./brand";
+import { logout } from "./auth/actions";
 import { characters, genders, type Gender } from "./letters";
 import { MusicToggle } from "./music";
-import {
-  enterFullscreen,
-  readDraft,
-  saveDraft,
-  saveProfile,
-  type Interest,
-} from "./profile";
+import { displayName, enterFullscreen, interests, type Interest } from "./profile";
+import { saveWizardStep } from "./profile-actions";
 
 type Step = "name" | "gender" | "interest";
 
@@ -31,55 +26,54 @@ const steps = [
   { name: "interest", label: "Quan tâm" },
 ] as const;
 
-const interests = [...genders, "both"] as const;
-
-export default function ProfileWizard({ step }: { step: Step }) {
+export default function ProfileWizard({ step, name: initialName, gender }: {
+  step: Step; name: string; gender: Gender | null;
+}) {
   const router = useRouter();
-  const [name, setName] = useState("");
-  const [gender, setGender] = useState<Gender>();
+  const [name, setName] = useState(initialName);
   const [error, setError] = useState("");
   const [leaving, setLeaving] = useState(false);
   const nameRef = useRef<HTMLInputElement>(null);
   const activeIndex = steps.findIndex(({ name }) => name === step);
 
-  useEffect(() => {
-    const draft = readDraft();
-    setName(draft.name);
-    setGender(draft.gender);
+  async function save(value: string, next: string) {
+    setLeaving(true);
+    setError("");
+    try {
+      const result = await saveWizardStep(step, value);
+      if (!result.error) {
+        router.replace(next);
+        return;
+      }
+      setError(result.error);
+    } catch {
+      setError("Chưa lưu được lựa chọn. Bạn thử lại nhé.");
+    }
     setLeaving(false);
-    if (step !== "name" && !draft.name) router.replace("/");
-    else if (step === "interest" && !draft.gender) router.replace("/gioi-tinh");
-    if (step === "name") router.prefetch("/gioi-tinh");
-    if (step === "gender") router.prefetch("/quan-tam");
-    if (step === "interest") router.prefetch("/game");
-  }, [router, step]);
+    if (step === "interest" && document.fullscreenElement) void document.exitFullscreen().catch(() => {});
+  }
 
   function chooseName(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const cleanName = name.trim();
+    if (leaving) return;
+    const cleanName = displayName(name);
     if (!cleanName) {
-      setError("Bạn nhập tên trước khi tiếp tục nhé.");
+      setError("Tên cần có từ 1 đến 24 ký tự.");
       nameRef.current?.focus();
       return;
     }
-    saveDraft({ name: cleanName, gender });
-    router.push("/gioi-tinh");
+    void save(cleanName, "/gioi-tinh");
   }
 
   function chooseGender(choice: Gender) {
     if (!name || leaving) return;
-    setGender(choice);
-    setLeaving(true);
-    saveDraft({ name, gender: choice });
-    router.push("/quan-tam");
+    void save(choice, "/quan-tam");
   }
 
   function chooseInterest(interest: Interest) {
     if (!name || !gender || leaving) return;
-    setLeaving(true);
-    saveProfile({ name, gender, interest });
     enterFullscreen();
-    router.push("/game");
+    void save(interest, "/game");
   }
 
   return (
@@ -89,7 +83,10 @@ export default function ProfileWizard({ step }: { step: Step }) {
           <Link href="/" aria-label="Slow Dating, bắt đầu">
             <Brand />
           </Link>
-          <MusicToggle className="icon-button" />
+          <div className="account-header-actions">
+            <MusicToggle className="icon-button" />
+            <form action={logout}><button type="submit" className="account-signout">Đăng xuất</button></form>
+          </div>
         </div>
       </header>
       <main className="wizard-shell">
@@ -146,6 +143,7 @@ export default function ProfileWizard({ step }: { step: Step }) {
                 <button
                   type="submit"
                   className="button button-green wizard-next"
+                  disabled={leaving}
                 >
                   Tiếp tục <ArrowRight size={18} aria-hidden="true" />
                 </button>
@@ -158,8 +156,9 @@ export default function ProfileWizard({ step }: { step: Step }) {
                 Chọn <em>nhân vật.</em>
               </h1>
               <p className="wizard-description">
-                Nhân vật nào sẽ cùng bạn ra vịnh?
+                Mỗi tài khoản chọn giới tính nhân vật một lần.
               </p>
+              {error && <p className="form-error" role="alert">{error}</p>}
               <div className="gender-choices">
                 {genders.map((choice) => (
                   <button
@@ -181,9 +180,6 @@ export default function ProfileWizard({ step }: { step: Step }) {
                   </button>
                 ))}
               </div>
-              <Link className="wizard-back" href="/">
-                <ArrowLeft size={17} aria-hidden="true" /> Quay lại
-              </Link>
             </>
           )}
           {step === "interest" && (
@@ -194,6 +190,7 @@ export default function ProfileWizard({ step }: { step: Step }) {
               <p className="wizard-description">
                 Chọn một mục để tìm những lá thư bạn muốn đọc.
               </p>
+              {error && <p className="form-error" role="alert">{error}</p>}
               <div className="interest-choices">
                 {interests.map((choice) => (
                   <button
@@ -217,9 +214,6 @@ export default function ProfileWizard({ step }: { step: Step }) {
                   </button>
                 ))}
               </div>
-              <Link className="wizard-back" href="/gioi-tinh">
-                <ArrowLeft size={17} aria-hidden="true" /> Quay lại
-              </Link>
             </>
           )}
         </section>

@@ -20,7 +20,8 @@ export default function RootLayout({
 }: Readonly<{ children: ReactNode }>) {
   return (
     <html lang="vi">
-      <body>
+      {/* Browser extensions can add attributes to the static body before React hydrates. */}
+      <body suppressHydrationWarning>
         <MusicProvider>{children}</MusicProvider>
       </body>
     </html>

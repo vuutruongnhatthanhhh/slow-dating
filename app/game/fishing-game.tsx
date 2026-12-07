@@ -15,30 +15,28 @@ import {
 } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { readSentLetters, saveSentLetter } from "../activity";
+import { saveSentLetter } from "../activity-actions";
 import Brand from "../brand";
 import { characters, letters, type Letter } from "../letters";
 import { MusicToggle } from "../music";
-import { enterFullscreen, readProfile, type Profile } from "../profile";
+import { enterFullscreen, type Profile } from "../profile";
 import FishingScene, { bottleSpots, type SceneMotion } from "./fishing-scene";
 import LetterFeedback from "./letter-feedback";
 
 const castDuration = 3300;
 const releaseDuration = 3450;
 
-export default function FishingGame() {
-  const router = useRouter();
-  const [profile, setProfile] = useState<Profile | null>(null);
+export default function FishingGame({ profile, initialReleasedCount }: { profile: Profile; initialReleasedCount: number }) {
   const [motion, setMotion] = useState<SceneMotion | null>(null);
   const [lastLetter, setLastLetter] = useState<string>();
   const [dialog, setDialog] = useState<Letter | "help" | "compose" | null>(
     null,
   );
   const [draft, setDraft] = useState("");
-  const [draftError, setDraftError] = useState(false);
-  const [releasedCount, setReleasedCount] = useState(0);
+  const [draftError, setDraftError] = useState("");
+  const [releasedCount, setReleasedCount] = useState(initialReleasedCount);
+  const [sending, setSending] = useState(false);
   const [sent, setSent] = useState(false);
   const [fullscreen, setFullscreen] = useState(false);
   const [canFullscreen, setCanFullscreen] = useState(false);
@@ -47,13 +45,10 @@ export default function FishingGame() {
   const fishButton = useRef<HTMLButtonElement>(null);
   const composeButton = useRef<HTMLButtonElement>(null);
   const draftField = useRef<HTMLTextAreaElement>(null);
+  const mounted = useRef(false);
 
   useEffect(() => {
-    const saved = readProfile();
-    if (saved) setProfile(saved);
-    else router.replace("/");
-    setReleasedCount(readSentLetters().length);
-
+    mounted.current = true;
     function syncFullscreen() {
       setFullscreen(Boolean(document.fullscreenElement));
       setCanFullscreen(document.fullscreenEnabled);
@@ -61,22 +56,18 @@ export default function FishingGame() {
     syncFullscreen();
     document.addEventListener("fullscreenchange", syncFullscreen);
     return () => {
+      mounted.current = false;
       document.removeEventListener("fullscreenchange", syncFullscreen);
       if (timer.current !== null) clearTimeout(timer.current);
     };
-  }, [router]);
+  }, []);
 
   useEffect(() => {
     const element = dialogRef.current;
     if (dialog && element && !element.open) element.showModal();
   }, [dialog]);
 
-  const matchingLetters = profile
-    ? letters.filter(
-        ({ gender }) =>
-          profile.interest === "both" || gender === profile.interest,
-      )
-    : [];
+  const matchingLetters = letters.filter(({ gender }) => profile.interest === "both" || gender === profile.interest);
 
   function startFishing() {
     if (timer.current !== null || !matchingLetters.length) return;
@@ -102,30 +93,46 @@ export default function FishingGame() {
     }, duration);
   }
 
-  function sendLetter(event: FormEvent<HTMLFormElement>) {
+  async function sendLetter(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!profile || timer.current !== null) return;
+    if (sending || timer.current !== null) return;
     const letter = draft.trim();
     if (!letter) {
-      setDraftError(true);
+      setDraftError("Bạn viết vài dòng trước khi gửi nhé.");
       draftField.current?.focus();
       return;
     }
 
-    const total = saveSentLetter(letter);
+    setSending(true);
+    setDraftError("");
+    let total: number | null;
+    try {
+      const result = await saveSentLetter(letter);
+      if (!mounted.current) return;
+      setSending(false);
+      if (result.error) {
+        setDraftError(result.error);
+        return;
+      }
+      total = result.count ?? null;
+    } catch {
+      if (!mounted.current) return;
+      setSending(false);
+      setDraftError("Chưa gửi được lá thư. Bạn thử lại nhé.");
+      return;
+    }
     const reducedMotion = window.matchMedia(
       "(prefers-reduced-motion: reduce)",
     ).matches;
     const duration = reducedMotion ? 160 : releaseDuration;
     setMotion({ kind: "release", start: performance.now(), duration });
     setDraft("");
-    setDraftError(false);
     setSent(false);
     dialogRef.current?.close();
     timer.current = setTimeout(() => {
       timer.current = null;
       setMotion(null);
-      setReleasedCount(total);
+      setReleasedCount((previous) => total ?? previous + 1);
       setSent(true);
       requestAnimationFrame(() =>
         composeButton.current?.focus({ preventScroll: true }),
@@ -141,17 +148,15 @@ export default function FishingGame() {
   const reading = typeof dialog === "object" ? dialog : null;
   const casting = motion?.kind === "cast";
   const releasing = motion?.kind === "release";
-  const actionUnavailable = !profile || motion !== null;
+  const actionUnavailable = sending || motion !== null;
   const status = releasing
     ? "Đang thả chai…"
     : casting
       ? "Đang câu thư…"
       : sent
         ? "Chai đã trôi ra vịnh!"
-        : profile
-          ? `${matchingLetters.length} chai phù hợp`
-          : "Đang mở vịnh…";
-  const character = profile ? characters[profile.gender] : characters.female;
+        : `${matchingLetters.length} chai phù hợp`;
+  const character = characters[profile.gender];
 
   return (
     <main className="game" aria-label="Đảo tâm sự">
@@ -164,7 +169,7 @@ export default function FishingGame() {
         alt=""
       />
       <FishingScene
-        gender={profile?.gender ?? "female"}
+        gender={profile.gender}
         motion={motion}
         releasedCount={releasedCount}
       />
@@ -201,21 +206,19 @@ export default function FishingGame() {
           <Link
             href="/trang-ca-nhan"
             className="game-profile"
-            aria-label={
-              profile ? `Trang cá nhân của ${profile.name}` : "Trang cá nhân"
-            }
+            aria-label={`Trang cá nhân của ${profile.name}`}
             onClick={exitFullscreen}
           >
             <span>
               <Image
-                src={character.portrait}
+                src={profile.avatarUrl ?? character.portrait}
                 width={33}
                 height={33}
                 unoptimized
                 alt=""
               />
             </span>
-            {profile && <b>{profile.name}</b>}
+            <b>{profile.name}</b>
           </Link>
         </div>
       </header>
@@ -231,7 +234,7 @@ export default function FishingGame() {
               {motion
                 ? "Đợi thêm một chút nhé."
                 : sent
-                  ? "Thư của bạn được lưu trên thiết bị này"
+                  ? "Thư được lưu trong tài khoản của bạn"
                   : "Thư mẫu ẩn danh"}
             </p>
           </div>
@@ -242,7 +245,7 @@ export default function FishingGame() {
             type="button"
             className="button compose-button"
             onClick={() => {
-              setDraftError(false);
+              setDraftError("");
               setDialog("compose");
             }}
             disabled={actionUnavailable}
@@ -301,17 +304,18 @@ export default function FishingGame() {
                     value={draft}
                     rows={5}
                     placeholder="Hôm nay mình muốn kể…"
-                    aria-invalid={draftError}
+                    aria-invalid={Boolean(draftError)}
                     aria-describedby={
                       draftError ? "letter-draft-error" : "letter-storage"
                     }
                     onChange={(event) => {
                       setDraft(event.target.value);
-                      setDraftError(false);
+                      setDraftError("");
                     }}
+                    disabled={sending}
                   />
                   <p className="compose-details" id="letter-storage">
-                    Thư ẩn danh, lưu trên thiết bị này.
+                    Thư ẩn danh, lưu trong tài khoản của bạn.
                   </p>
                   {draftError && (
                     <p
@@ -319,14 +323,15 @@ export default function FishingGame() {
                       id="letter-draft-error"
                       role="alert"
                     >
-                      Bạn viết vài dòng trước khi gửi nhé.
+                      {draftError}
                     </p>
                   )}
                   <button
                     type="submit"
                     className="button button-green dialog-button"
+                    disabled={sending}
                   >
-                    Gửi tâm sự <Send size={17} aria-hidden="true" />
+                    {sending ? "Đang lưu…" : "Gửi tâm sự"} <Send size={17} aria-hidden="true" />
                   </button>
                 </form>
               </>
