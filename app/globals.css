@@ -115,6 +115,7 @@ button, a, input { -webkit-tap-highlight-color: transparent; }
 .wizard-description { color: var(--muted); margin: 0 0 22px; line-height: 1.7; }
 .name-field { display: grid; gap: 7px; margin-bottom: 14px; }
 .name-field span { font-size: 12px; font-weight: 700; }
+.name-field small { color: var(--muted); font-size: 11px; }
 .name-field input {
   width: 100%;
   min-width: 0;
@@ -522,7 +523,7 @@ button, a, input { -webkit-tap-highlight-color: transparent; }
 .profile-portrait img { display: block; width: 100%; height: 100%; object-fit: cover; }
 .profile-title { min-width: 0; align-self: end; }
 .profile-title p { margin: 0; font-size: 11px; color: var(--rose); font-weight: 700; }
-.profile-title h1 { margin: 2px 0 0; font: 650 clamp(29px, 6vw, 45px)/1.1 var(--serif); letter-spacing: -.05em; overflow-wrap: anywhere; }
+.profile-title h1 { margin: 2px 0 0; font: 650 clamp(23px, 4.4vw, 33px)/1.15 var(--serif); letter-spacing: -.04em; overflow-wrap: anywhere; }
 .profile-edit { flex: none; margin-left: auto; min-height: 36px; font-size: 11px; }
 .profile-nav {
   display: grid;
@@ -653,9 +654,19 @@ button, a, input { -webkit-tap-highlight-color: transparent; }
   .dock-actions .button { gap: 6px; font-size: 11px; }
   .fish-arrow { display: none; }
   .paper-inner { padding-inline: 21px; }
-  .profile-identity { padding-inline: 13px; gap: 8px; }
-  .profile-portrait { width: 67px; height: 67px; border-radius: 17px; }
-  .profile-edit { padding-inline: 8px; gap: 4px; }
+  .profile-identity {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-areas: "portrait title" "portrait edit";
+    align-items: center;
+    gap: 6px 10px;
+    margin: 0;
+    padding: 12px 13px 14px;
+  }
+  .profile-portrait { grid-area: portrait; width: 60px; height: 60px; border-radius: 16px; }
+  .profile-title { grid-area: title; }
+  .profile-title h1 { font-size: clamp(21px, 5.6vw, 25px); }
+  .profile-edit { grid-area: edit; justify-self: start; margin-left: 0; min-height: 32px; padding-inline: 8px; gap: 4px; }
   .profile-nav { padding-inline: 10px; gap: 5px; }
   .profile-nav button {
     display: grid;
@@ -678,7 +689,6 @@ button, a, input { -webkit-tap-highlight-color: transparent; }
   .game-actions .game-control { width: 31px; }
   .game-profile b { max-width: 31px; }
   .letter-actions button { font-size: 10px; }
-  .profile-identity { margin-top: -18px; }
   .profile-title p { font-size: 10px; white-space: nowrap; }
 }
 

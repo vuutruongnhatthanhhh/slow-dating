@@ -6,7 +6,7 @@ import { redirect } from "next/navigation";
 import sharp from "sharp";
 import { account, requireProfile } from "../lib/account";
 import { adminSupabase } from "../lib/supabase/server";
-import { avatarBucket, displayName, isGender, isInterest } from "./profile";
+import { avatarBucket, displayName, isGender, isInterest, profileNameMaxLength } from "./profile";
 
 type Result = { error?: string };
 
@@ -16,7 +16,7 @@ export async function saveWizardStep(step: "name" | "gender" | "interest", value
   const { supabase, user, row } = auth;
   if (step === "name") {
     const name = displayName(value);
-    if (!name) return { error: "Tên cần có từ 1 đến 24 ký tự." };
+    if (!name) return { error: `Tên cần có từ 1 đến ${profileNameMaxLength} ký tự.` };
     const { error } = await supabase.from("profiles").update({ display_name: name }).eq("id", user.id);
     if (error) return { error: "Chưa lưu được tên. Bạn thử lại nhé." };
   } else if (step === "gender") {
@@ -39,7 +39,8 @@ export async function saveSettings(_state: Result, form: FormData): Promise<Resu
   const { supabase, user } = await requireProfile();
   const name = displayName(form.get("name"));
   const interest = form.get("interest");
-  if (!name || !isInterest(interest)) return { error: "Bạn kiểm tra lại tên và mục quan tâm nhé." };
+  if (!name) return { error: `Tên cần có từ 1 đến ${profileNameMaxLength} ký tự.` };
+  if (!isInterest(interest)) return { error: "Bạn chọn một mục quan tâm nhé." };
   const { error } = await supabase.from("profiles").update({ display_name: name, interest }).eq("id", user.id);
   if (error) return { error: "Chưa lưu được hồ sơ. Bạn thử lại nhé." };
   revalidatePath("/game");

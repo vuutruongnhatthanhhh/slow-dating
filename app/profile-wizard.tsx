@@ -15,7 +15,7 @@ import Brand from "./brand";
 import { logout } from "./auth/actions";
 import { characters, genders, type Gender } from "./letters";
 import { MusicToggle } from "./music";
-import { displayName, enterFullscreen, interests, type Interest } from "./profile";
+import { displayName, enterFullscreen, interests, profileNameMaxLength, type Interest } from "./profile";
 import { saveWizardStep } from "./profile-actions";
 
 type Step = "name" | "gender" | "interest";
@@ -58,7 +58,7 @@ export default function ProfileWizard({ step, name: initialName, gender }: {
     if (leaving) return;
     const cleanName = displayName(name);
     if (!cleanName) {
-      setError("Tên cần có từ 1 đến 24 ký tự.");
+      setError(`Tên cần có từ 1 đến ${profileNameMaxLength} ký tự.`);
       nameRef.current?.focus();
       return;
     }
@@ -119,21 +119,23 @@ export default function ProfileWizard({ step, name: initialName, gender }: {
               </p>
               <form onSubmit={chooseName}>
                 <label className="name-field">
-                  <span>Tên của bạn</span>
+                  <span id="wizard-name-label">Tên của bạn</span>
                   <input
                     ref={nameRef}
                     name="name"
                     autoComplete="nickname"
-                    maxLength={24}
+                    maxLength={profileNameMaxLength}
                     placeholder="Ví dụ như Mây"
                     value={name}
                     aria-invalid={Boolean(error)}
-                    aria-describedby={error ? "name-error" : undefined}
+                    aria-labelledby="wizard-name-label"
+                    aria-describedby={error ? "name-limit name-error" : "name-limit"}
                     onChange={(event) => {
                       setName(event.target.value);
                       setError("");
                     }}
                   />
+                  <small id="name-limit">Tối đa {profileNameMaxLength} ký tự</small>
                 </label>
                 {error && (
                   <p className="form-error" id="name-error" role="alert">

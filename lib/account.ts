@@ -1,4 +1,5 @@
 import "server-only";
+import { isAuthRetryableFetchError } from "@supabase/supabase-js";
 import { redirect } from "next/navigation";
 import { type Gender } from "../app/letters";
 import { type Interest, type Profile } from "../app/profile";
@@ -18,7 +19,10 @@ export function avatarUrl(path: string | null) {
 export async function authenticatedClient() {
   const supabase = await serverSupabase();
   if (!supabase) return null;
-  const { data: { user } } = await supabase.auth.getUser();
+  const { data: { user }, error } = await supabase.auth.getUser();
+  if (isAuthRetryableFetchError(error) || error?.status === 429) {
+    throw new Error("Chưa thể kiểm tra phiên đăng nhập.", { cause: error });
+  }
   return user?.email_confirmed_at ? { supabase, user } : null;
 }
 
