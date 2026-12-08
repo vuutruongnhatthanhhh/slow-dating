@@ -3,33 +3,63 @@
 import { revalidatePath } from "next/cache";
 import { authenticatedClient } from "../lib/account";
 import { readRows } from "../lib/activity";
-import { letters } from "./letters";
+import { isLetterId, type LetterComment } from "./activity";
+import type { Letter } from "./letters";
 
 const needsLogin = "Bạn cần đăng nhập lại để tiếp tục.";
-const validLetters = new Set(letters.map(({ id }) => id));
+const unavailable = "Lá thư này hiện không mở được.";
+
+export async function catchLetter(lastLetter: string | null) {
+  const auth = await authenticatedClient();
+  if (!auth) return { error: needsLogin };
+  const { data, error } = await auth.supabase.rpc("slow_dating_catch_letter", {
+    previous_letter: isLetterId(lastLetter) ? lastLetter : null,
+  }).maybeSingle<Letter & { bottle_count: number }>();
+  if (error) return { error: "Chưa câu được thư. Bạn thử lại nhé." };
+  return { letter: data ? { id: data.id, body: data.body } : null, count: data?.bottle_count ?? 0 };
+}
 
 export async function saveSentLetter(body: string) {
   const auth = await authenticatedClient();
   if (!auth) return { error: needsLogin };
   if (typeof body !== "string" || !body.trim()) return { error: "Bạn viết vài dòng trước khi gửi nhé." };
-  const { error } = await auth.supabase.from("slow_dating_posts").insert({ body: body.trim() });
+  const { error } = await auth.supabase.from("slow_dating_posts").insert({ body: body.trim(), published: true });
   if (error) return { error: "Chưa gửi được lá thư. Bạn thử lại nhé." };
   revalidatePath("/trang-ca-nhan");
-  const { count } = await auth.supabase.from("slow_dating_posts").select("id", { count: "exact", head: true });
+  const { count } = await auth.supabase.from("slow_dating_posts").select("id", { count: "exact", head: true }).eq("published", true);
   return { count };
+}
+
+export async function publishSavedLetter(_state: { error?: string }, form: FormData): Promise<{ error?: string }> {
+  const auth = await authenticatedClient();
+  if (!auth) return { error: needsLogin };
+  const id = form.get("letter");
+  if (!isLetterId(id)) return { error: unavailable };
+
+  const { data, error } = await auth.supabase.from("slow_dating_posts").update({ published: true })
+    .eq("id", id).eq("user_id", auth.user.id).select("id").maybeSingle();
+  if (error || !data) return { error: "Chưa thả được lá thư. Bạn thử lại nhé." };
+  revalidatePath("/trang-ca-nhan");
+  revalidatePath("/game");
+  return {};
 }
 
 export async function loadReaction(id: string) {
   const auth = await authenticatedClient();
-  if (!auth || !validLetters.has(id)) return { error: needsLogin };
+  if (!auth) return { error: needsLogin };
+  if (!isLetterId(id)) return { error: unavailable };
   try {
     const [flags, comments] = await Promise.all([
-      auth.supabase.from("slow_dating_reactions").select("liked, connected").eq("letter_id", id).maybeSingle(),
-      readRows<{ body: string }>((start, end) => auth.supabase.from("slow_dating_comments").select("body")
-        .eq("letter_id", id).order("created_at").order("id").range(start, end)),
+      auth.supabase.from("slow_dating_reactions").select("liked, connected").eq("post_id", id).maybeSingle(),
+      readRows<LetterComment>((start, end) => auth.supabase.rpc("slow_dating_letter_comments", { target: id })
+        .order("created_at").order("id").range(start, end)),
     ]);
     if (flags.error) return { error: "Chưa tải được lượt tương tác." };
-    return { reaction: { liked: flags.data?.liked ?? false, connected: flags.data?.connected ?? false, comments: comments.map(({ body }) => body) } };
+    return { reaction: {
+      liked: flags.data?.liked ?? false,
+      connected: flags.data?.connected ?? false,
+      comments: comments.map(({ id, body, mine }) => ({ id, body, mine })),
+    } };
   } catch {
     return { error: "Chưa tải được lượt tương tác." };
   }
@@ -37,7 +67,8 @@ export async function loadReaction(id: string) {
 
 export async function setReactionFlag(id: string, key: "liked" | "connected", value: boolean) {
   const auth = await authenticatedClient();
-  if (!auth || !validLetters.has(id)) return { error: needsLogin };
+  if (!auth) return { error: needsLogin };
+  if (!isLetterId(id)) return { error: unavailable };
   if ((key !== "liked" && key !== "connected") || typeof value !== "boolean") return { error: "Yêu cầu không hợp lệ." };
   const { error } = await auth.supabase.from("slow_dating_reactions")
     .upsert({ user_id: auth.user.id, letter_id: id, [key]: value }, { onConflict: "user_id,letter_id" });
@@ -48,11 +79,12 @@ export async function setReactionFlag(id: string, key: "liked" | "connected", va
 
 export async function sendLetterComment(id: string, body: string) {
   const auth = await authenticatedClient();
-  if (!auth || !validLetters.has(id)) return { error: needsLogin };
+  if (!auth) return { error: needsLogin };
+  if (!isLetterId(id)) return { error: unavailable };
   if (typeof body !== "string" || !body.trim()) return { error: "Bạn nhập bình luận trước khi gửi nhé." };
-  const comment = body.trim();
-  const { error } = await auth.supabase.from("slow_dating_comments").insert({ letter_id: id, body: comment });
-  if (error) return { error: "Chưa gửi được bình luận. Bạn thử lại nhé." };
+  const { data, error } = await auth.supabase.from("slow_dating_comments").insert({ letter_id: id, body: body.trim() })
+    .select("id, body").single<Letter>();
+  if (error || !data) return { error: "Chưa gửi được bình luận. Bạn thử lại nhé." };
   revalidatePath("/trang-ca-nhan");
-  return { comment };
+  return { comment: { ...data, mine: true } };
 }

@@ -1,13 +1,14 @@
 "use client";
 
-import { ArrowLeft, Heart, MessageCircle, PenLine, UserRoundPlus } from "lucide-react";
+import { ArrowLeft, Heart, KeyRound, MessageCircle, PenLine, UserRoundPlus } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
-import { useState } from "react";
-import { type Reactions } from "../activity";
+import { useActionState, useState } from "react";
+import { type ProfileLetter, type Reactions } from "../activity";
+import { publishSavedLetter } from "../activity-actions";
 import { logout } from "../auth/actions";
 import Brand from "../brand";
-import { characters, letters, type Letter } from "../letters";
+import { characters, type Letter } from "../letters";
 import { MusicToggle } from "../music";
 import { type Profile } from "../profile";
 
@@ -20,17 +21,17 @@ const sections = [
 
 type Section = (typeof sections)[number]["id"];
 
-function ActivityLetter({ letter, comments, connection }: { letter: Letter; comments?: string[]; connection?: boolean }) {
+function ActivityLetter({ letter, comments, connection }: { letter: Letter; comments?: Letter[]; connection?: boolean }) {
   return (
     <article className="activity-card">
       <details className="activity-letter">
-        <summary><span className="activity-topic">{letter.topic}</span><strong>{letter.title}</strong></summary>
+        <summary><strong>{letter.body.replace(/\s+/g, " ").trim()}</strong></summary>
         <p>{letter.body}</p>
         <small>Một người xa lạ</small>
       </details>
       {comments && (
         <ul className="profile-comments">
-          {comments.map((comment, index) => <li key={index}>{comment}</li>)}
+          {comments.map(({ id, body }) => <li key={id}>{body}</li>)}
         </ul>
       )}
       {connection && <p className="profile-connection">Đã lưu lời mời kết nối</p>}
@@ -38,7 +39,41 @@ function ActivityLetter({ letter, comments, connection }: { letter: Letter; comm
   );
 }
 
-export default function PersonalProfile({ profile, posts, reactions }: { profile: Profile; posts: string[]; reactions: Reactions }) {
+function OwnLetter({ post }: { post: ProfileLetter }) {
+  const [state, action, pending] = useActionState(publishSavedLetter, {});
+
+  return (
+    <article className="activity-card profile-post">
+      <span className="activity-topic">{post.published ? "Đã thả vào vịnh" : "Chỉ mình bạn"}</span>
+      <p>{post.body}</p>
+      {post.published ? (
+        <>
+          <p className="profile-post-feedback">{post.likes} lượt thích · {post.connections} lời mời kết nối</p>
+          {post.comments.length > 0 && (
+            <details className="activity-letter profile-post-feedback">
+              <summary>{post.comments.length} bình luận</summary>
+              <ul className="profile-comments">
+                {post.comments.map(({ id, body }) => <li key={id}>{body}</li>)}
+              </ul>
+            </details>
+          )}
+        </>
+      ) : (
+        <form action={action} className="profile-post-feedback">
+          <input type="hidden" name="letter" value={post.id} />
+          {state.error && <p className="form-error" role="alert">{state.error}</p>}
+          <button type="submit" className="button compose-button" disabled={pending}>
+            {pending ? "Đang thả…" : "Thả vào vịnh"}
+          </button>
+        </form>
+      )}
+    </article>
+  );
+}
+
+export default function PersonalProfile({ profile, posts, letters, reactions }: {
+  profile: Profile; posts: ProfileLetter[]; letters: Letter[]; reactions: Reactions;
+}) {
   const [section, setSection] = useState<Section>("posts");
 
   const likes = letters.filter(({ id }) => reactions[id]?.liked);
@@ -74,7 +109,10 @@ export default function PersonalProfile({ profile, posts, reactions }: { profile
               <p>Trang cá nhân</p>
               <h1 id="profile-title">{profile.name}</h1>
             </div>
-            <Link href="/trang-ca-nhan/cai-dat" className="button compose-button profile-edit"><PenLine size={15} aria-hidden="true" /> Sửa hồ sơ</Link>
+            <div className="profile-actions">
+              <Link href="/trang-ca-nhan/cai-dat" className="button compose-button"><PenLine size={15} aria-hidden="true" /> Sửa hồ sơ</Link>
+              <Link href="/trang-ca-nhan/doi-mat-khau" className="button compose-button"><KeyRound size={15} aria-hidden="true" /> Đổi mật khẩu</Link>
+            </div>
           </div>
           <div className="profile-nav" role="group" aria-label="Hoạt động ở vịnh">
             {sections.map(({ id, name, icon: Icon }) => (
@@ -89,12 +127,7 @@ export default function PersonalProfile({ profile, posts, reactions }: { profile
               <div className="profile-empty"><active.icon size={23} aria-hidden="true" /><p>{active.empty}</p></div>
             ) : (
               <div className="activity-list">
-                {section === "posts" && [...posts].reverse().map((post, index) => (
-                  <article className="activity-card profile-post" key={posts.length - index}>
-                    <span className="activity-topic">Thư đã thả</span>
-                    <p>{post}</p>
-                  </article>
-                ))}
+                {section === "posts" && posts.map((post) => <OwnLetter key={post.id} post={post} />)}
                 {section === "likes" && likes.map((letter) => <ActivityLetter key={letter.id} letter={letter} />)}
                 {section === "comments" && discussed.map((letter) => <ActivityLetter key={letter.id} letter={letter} comments={reactions[letter.id].comments} />)}
                 {section === "connections" && connections.map((letter) => <ActivityLetter key={letter.id} letter={letter} connection />)}

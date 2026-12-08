@@ -220,6 +220,7 @@ function drawFrame(
   time: number,
   progress: number,
   motion: SceneMotion | null,
+  bottleCount: number,
   releasedCount: number,
 ) {
   const { width, height, ratio } = surface;
@@ -231,7 +232,7 @@ function drawFrame(
   const pitch = Math.sin(time * 1.48) * .022 + Math.sin(Math.PI * progress) * .016;
   const boat = { x: width * .45 + Math.sin(time * 1.1) * 4 * scale, y: height * .675 + Math.sin(time * 1.48) * 5.8 * scale };
   const bottleScale = clamp(width / 820, .62, 1.12);
-  const visibleBottles = bottleSpots.map((item, index) => ({
+  const visibleBottles = bottleSpots.slice(0, bottleCount).map((item, index) => ({
     ...item,
     point: {
       x: item.x * width + Math.sin(time * .75 + index) * (4 + item.y * 3),
@@ -303,19 +304,20 @@ function drawFrame(
   }
 }
 
-export default function FishingScene({ gender, motion, releasedCount }: {
+export default function FishingScene({ gender, motion, bottleCount, releasedCount }: {
   gender: Gender;
   motion: SceneMotion | null;
+  bottleCount: number;
   releasedCount: number;
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
-  const active = useRef({ motion, releasedCount });
+  const active = useRef({ motion, bottleCount, releasedCount });
   const redraw = useRef<(() => void) | null>(null);
 
   useEffect(() => {
-    active.current = { motion, releasedCount };
+    active.current = { motion, bottleCount, releasedCount };
     redraw.current?.();
-  }, [motion, releasedCount]);
+  }, [motion, bottleCount, releasedCount]);
 
   useEffect(() => {
     const element = canvas.current;
@@ -330,10 +332,10 @@ export default function FishingScene({ gender, motion, releasedCount }: {
 
     function draw(now: number) {
       if (!viewport.width || !viewport.height) return;
-      const { motion, releasedCount } = active.current;
+      const { motion, bottleCount, releasedCount } = active.current;
       const current = reduced.matches ? null : motion;
       const progress = current ? clamp((now - current.start) / current.duration, 0, 1) : 0;
-      drawFrame(ctx, viewport, art, gender, reduced.matches ? 0 : (now - start) / 1000, progress, current, releasedCount);
+      drawFrame(ctx, viewport, art, gender, reduced.matches ? 0 : (now - start) / 1000, progress, current, bottleCount, releasedCount);
     }
 
     function tick(now: number) {

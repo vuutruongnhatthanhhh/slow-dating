@@ -16,9 +16,9 @@ import {
 import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { saveSentLetter } from "../activity-actions";
+import { catchLetter, saveSentLetter } from "../activity-actions";
 import Brand from "../brand";
-import { characters, letters, type Letter } from "../letters";
+import { characters, type Letter } from "../letters";
 import { MusicToggle } from "../music";
 import { enterFullscreen, type Profile } from "../profile";
 import FishingScene, { bottleSpots, type SceneMotion } from "./fishing-scene";
@@ -27,20 +27,26 @@ import LetterFeedback from "./letter-feedback";
 const castDuration = 3300;
 const releaseDuration = 3450;
 
-export default function FishingGame({ profile, initialReleasedCount }: { profile: Profile; initialReleasedCount: number }) {
+export default function FishingGame({ profile, initialBottleCount, initialReleasedCount }: {
+  profile: Profile; initialBottleCount: number; initialReleasedCount: number;
+}) {
   const [motion, setMotion] = useState<SceneMotion | null>(null);
-  const [lastLetter, setLastLetter] = useState<string>();
-  const [dialog, setDialog] = useState<Letter | "help" | "compose" | null>(
+  const [lastLetter, setLastLetter] = useState<string | null>(null);
+  const [dialog, setDialog] = useState<Letter | "help" | "compose" | "empty" | null>(
     null,
   );
   const [draft, setDraft] = useState("");
   const [draftError, setDraftError] = useState("");
   const [releasedCount, setReleasedCount] = useState(initialReleasedCount);
+  const [bottleCount, setBottleCount] = useState(initialBottleCount);
+  const [looking, setLooking] = useState(false);
+  const [fishingError, setFishingError] = useState("");
   const [sending, setSending] = useState(false);
   const [sent, setSent] = useState(false);
   const [fullscreen, setFullscreen] = useState(false);
   const [canFullscreen, setCanFullscreen] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const busy = useRef(false);
   const dialogRef = useRef<HTMLDialogElement>(null);
   const fishButton = useRef<HTMLButtonElement>(null);
   const composeButton = useRef<HTMLButtonElement>(null);
@@ -67,35 +73,50 @@ export default function FishingGame({ profile, initialReleasedCount }: { profile
     if (dialog && element && !element.open) element.showModal();
   }, [dialog]);
 
-  const matchingLetters = letters.filter(({ gender }) => profile.interest === "both" || gender === profile.interest);
-
-  function startFishing() {
-    if (timer.current !== null || !matchingLetters.length) return;
-    const unseen = matchingLetters.filter(({ id }) => id !== lastLetter);
-    const pool = unseen.length ? unseen : matchingLetters;
-    const letter = pool[Math.floor(Math.random() * pool.length)];
-    const reducedMotion = window.matchMedia(
-      "(prefers-reduced-motion: reduce)",
-    ).matches;
-    const duration = reducedMotion ? 160 : castDuration;
+  async function startFishing() {
+    if (busy.current || timer.current !== null) return;
+    busy.current = true;
+    setLooking(true);
+    setFishingError("");
     setSent(false);
-    setMotion({
-      kind: "cast",
-      start: performance.now(),
-      duration,
-      spot: Math.floor(Math.random() * bottleSpots.length),
-    });
-    timer.current = setTimeout(() => {
-      timer.current = null;
-      setMotion(null);
-      setLastLetter(letter.id);
-      setDialog(letter);
-    }, duration);
+    try {
+      const { letter, count, error } = await catchLetter(lastLetter);
+      if (!mounted.current) return;
+      if (error) {
+        setFishingError(error);
+        return;
+      }
+      const available = count ?? 0;
+      setBottleCount(available);
+      if (!letter) {
+        setDialog("empty");
+        return;
+      }
+      const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      const duration = reducedMotion ? 160 : castDuration;
+      setMotion({
+        kind: "cast",
+        start: performance.now(),
+        duration,
+        spot: Math.floor(Math.random() * Math.min(available, bottleSpots.length)),
+      });
+      timer.current = setTimeout(() => {
+        timer.current = null;
+        setMotion(null);
+        setLastLetter(letter.id);
+        setDialog(letter);
+      }, duration);
+    } catch {
+      if (mounted.current) setFishingError("Chưa câu được thư. Bạn thử lại nhé.");
+    } finally {
+      busy.current = false;
+      if (mounted.current) setLooking(false);
+    }
   }
 
   async function sendLetter(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (sending || timer.current !== null) return;
+    if (busy.current || timer.current !== null) return;
     const letter = draft.trim();
     if (!letter) {
       setDraftError("Bạn viết vài dòng trước khi gửi nhé.");
@@ -103,13 +124,14 @@ export default function FishingGame({ profile, initialReleasedCount }: { profile
       return;
     }
 
+    busy.current = true;
     setSending(true);
     setDraftError("");
+    setFishingError("");
     let total: number | null;
     try {
       const result = await saveSentLetter(letter);
       if (!mounted.current) return;
-      setSending(false);
       if (result.error) {
         setDraftError(result.error);
         return;
@@ -117,9 +139,11 @@ export default function FishingGame({ profile, initialReleasedCount }: { profile
       total = result.count ?? null;
     } catch {
       if (!mounted.current) return;
-      setSending(false);
       setDraftError("Chưa gửi được lá thư. Bạn thử lại nhé.");
       return;
+    } finally {
+      busy.current = false;
+      if (mounted.current) setSending(false);
     }
     const reducedMotion = window.matchMedia(
       "(prefers-reduced-motion: reduce)",
@@ -148,14 +172,18 @@ export default function FishingGame({ profile, initialReleasedCount }: { profile
   const reading = typeof dialog === "object" ? dialog : null;
   const casting = motion?.kind === "cast";
   const releasing = motion?.kind === "release";
-  const actionUnavailable = sending || motion !== null;
+  const actionUnavailable = sending || looking || motion !== null;
   const status = releasing
     ? "Đang thả chai…"
     : casting
       ? "Đang câu thư…"
-      : sent
-        ? "Chai đã trôi ra vịnh!"
-        : `${matchingLetters.length} chai phù hợp`;
+      : looking
+        ? "Đang tìm chai…"
+        : sent
+          ? "Chai đã trôi ra vịnh!"
+          : bottleCount
+            ? `${bottleCount} chai phù hợp`
+            : "Chưa có chai phù hợp";
   const character = characters[profile.gender];
 
   return (
@@ -171,6 +199,7 @@ export default function FishingGame({ profile, initialReleasedCount }: { profile
       <FishingScene
         gender={profile.gender}
         motion={motion}
+        bottleCount={bottleCount}
         releasedCount={releasedCount}
       />
       <header className="game-header">
@@ -231,11 +260,11 @@ export default function FishingGame({ profile, initialReleasedCount }: { profile
           <div>
             <strong>{status}</strong>
             <p>
-              {motion
+              {fishingError || (motion || looking
                 ? "Đợi thêm một chút nhé."
                 : sent
-                  ? "Thư được lưu trong tài khoản của bạn"
-                  : "Thư mẫu ẩn danh"}
+                  ? "Xem lại trong Trang cá nhân"
+                  : bottleCount ? "Tâm sự ẩn danh từ người dùng khác" : "Đang chờ thư phù hợp từ người khác.")}
             </p>
           </div>
         </div>
@@ -260,7 +289,7 @@ export default function FishingGame({ profile, initialReleasedCount }: { profile
             disabled={actionUnavailable}
           >
             <Fish size={21} aria-hidden="true" />
-            {casting ? "Đang câu…" : "Bắt đầu câu"}
+            {casting || looking ? "Đang câu…" : "Bắt đầu câu"}
             <ArrowRight className="fish-arrow" size={17} aria-hidden="true" />
           </button>
         </div>
@@ -271,7 +300,7 @@ export default function FishingGame({ profile, initialReleasedCount }: { profile
         className="paper-dialog"
         aria-labelledby="dialog-title"
         onClose={() => {
-          if (reading) fishButton.current?.focus({ preventScroll: true });
+          if (reading || dialog === "empty") fishButton.current?.focus({ preventScroll: true });
           setDialog(null);
         }}
         onClick={(event) => {
@@ -315,7 +344,7 @@ export default function FishingGame({ profile, initialReleasedCount }: { profile
                     disabled={sending}
                   />
                   <p className="compose-details" id="letter-storage">
-                    Thư ẩn danh, lưu trong tài khoản của bạn.
+                    Người khác có thể câu được thư này. Tên của bạn được giữ kín.
                   </p>
                   {draftError && (
                     <p
@@ -347,13 +376,22 @@ export default function FishingGame({ profile, initialReleasedCount }: { profile
                     alt=""
                   />
                 </div>
-                <div className="letter-topic">{reading.topic}</div>
-                <h2 id="dialog-title">{reading.title}</h2>
+                <h2 id="dialog-title">Tâm sự ẩn danh</h2>
                 <blockquote>{reading.body}</blockquote>
                 <p className="letter-signature">
                   <Heart size={14} aria-hidden="true" /> Một người xa lạ
                 </p>
                 <LetterFeedback key={reading.id} id={reading.id} />
+              </>
+            ) : dialog === "empty" ? (
+              <>
+                <div className="help-icon" aria-hidden="true">
+                  <Fish size={24} />
+                </div>
+                <h2 id="dialog-title">Chưa có chai phù hợp</h2>
+                <p className="wizard-description">
+                  Bạn có thể câu thư ẩn danh khi một tài khoản khác thả chai phù hợp với mục <strong>Quan tâm đến</strong> của bạn.
+                </p>
               </>
             ) : (
               <>

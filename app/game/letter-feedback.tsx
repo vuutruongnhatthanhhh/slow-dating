@@ -92,8 +92,8 @@ export default function LetterFeedback({ id }: { id: string }) {
       <section className="letter-comments" id="letter-comments" hidden={!expanded} aria-label="Bình luận">
         {value.comments.length > 0 && (
           <ul className="comment-list">
-            {value.comments.map((comment, index) => (
-              <li key={index}><strong>Bạn</strong><p>{comment}</p></li>
+            {value.comments.map(({ id, body, mine }) => (
+              <li key={id}><strong>{mine ? "Bạn" : "Người xa lạ"}</strong><p>{body}</p></li>
             ))}
           </ul>
         )}

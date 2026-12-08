@@ -33,7 +33,9 @@ function RegistrationComplete({ email }: { email: string }) {
   );
 }
 
-export function AuthForm({ mode, configured, notice }: { mode: AuthMode; configured: boolean; notice?: string }) {
+export function AuthForm({ mode, configured, notice, initialEmail }: {
+  mode: AuthMode; configured: boolean; notice?: string; initialEmail?: string;
+}) {
   const [state, action, pending] = useActionState(submitAuth.bind(null, mode), {});
   const [visible, setVisible] = useState(false);
   const newPassword = mode === "register" || mode === "reset";
@@ -52,7 +54,7 @@ export function AuthForm({ mode, configured, notice }: { mode: AuthMode; configu
       <form className="account-form" action={action}>
         {mode !== "reset" && <label className="name-field">
           <span>Email</span>
-          <input name="email" type="email" autoComplete="email" placeholder="ban@example.com" required />
+          <input name="email" type="email" autoComplete="email" placeholder="ban@example.com" defaultValue={initialEmail} required />
         </label>}
         {(mode === "login" || newPassword) && <div className="password-field">
           <label className="name-field">
