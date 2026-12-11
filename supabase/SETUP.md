@@ -1,7 +1,7 @@
 # Cấu hình Supabase cho Slow Dating
 
 1. Sao chép `.env.example` thành `.env.local`. Điền URL dự án, publishable key, secret key phía máy chủ và địa chỉ gốc của ứng dụng. Ứng dụng cũng chấp nhận biến `NEXT_PUBLIC_SUPABASE_ANON_KEY` và `SUPABASE_SERVICE_ROLE_KEY` cho khóa cũ. Máy chủ dùng secret key để tạo token email và xử lý ảnh đại diện.
-2. Chạy lần lượt [0001_accounts.sql](migrations/0001_accounts.sql), [0002_auth_mail_limits.sql](migrations/0002_auth_mail_limits.sql), [0003_real_letters.sql](migrations/0003_real_letters.sql) và [0004_remove_sample_activity.sql](migrations/0004_remove_sample_activity.sql) qua Supabase SQL Editor hoặc migration CLI. Với dự án đã có Supabase, tiếp tục từ file đầu tiên chưa chạy.
+2. Chạy lần lượt [0001_accounts.sql](migrations/0001_accounts.sql), [0002_auth_mail_limits.sql](migrations/0002_auth_mail_limits.sql), [0003_real_letters.sql](migrations/0003_real_letters.sql), [0004_remove_sample_activity.sql](migrations/0004_remove_sample_activity.sql) và [0005_caught_letters.sql](migrations/0005_caught_letters.sql) qua Supabase SQL Editor hoặc migration CLI. Với dự án đã có Supabase, tiếp tục từ file đầu tiên chưa chạy.
 3. Trong Supabase Authentication, bật provider Email và **Confirm email**. Đặt **Site URL** bằng địa chỉ trong `NEXT_PUBLIC_SITE_URL`, rồi thêm địa chỉ đầy đủ `<SITE_URL>/auth/verify` vào **Redirect URLs**. Khi chạy local, dùng cùng một hostname, chẳng hạn `http://localhost:3000`, cho cả cấu hình và trình duyệt.
 
 ## Gửi email qua SMTP trong `.env.local`
@@ -17,6 +17,8 @@ Sau khi cấu hình, kiểm tra đăng ký, xác nhận qua email, đăng nhập
 Vịnh dùng thư thật trên Supabase. Khi gửi tâm sự mới, người dùng đồng thời chia sẻ thư ẩn danh vào vịnh. Thư đã lưu trước khi chạy 0003 vẫn riêng tư. Tác giả có thể mở **Trang cá nhân → Đã viết** rồi chọn **Thả vào vịnh** cho từng thư muốn chia sẻ.
 
 Migration 0004 xóa lượt thích, bình luận và lời mời kết nối gắn với mã thư mẫu từ bản cũ. Tất cả tâm sự do người dùng tự viết và tương tác trên các tâm sự đó được giữ lại.
+
+Từ migration 0005, mỗi tài khoản chỉ câu được một lá thư một lần. Thư đã câu nằm trong **Trang cá nhân → Đã câu**. Chạy migration này trước khi triển khai bản ứng dụng mới.
 
 Dùng hai tài khoản có lựa chọn quan tâm phù hợp để thử gửi và câu thư. Người gửi xem phản hồi dưới bài của mình trong mục **Đã viết**.
 

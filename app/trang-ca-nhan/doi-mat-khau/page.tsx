@@ -8,7 +8,7 @@ export const metadata = { title: "Đổi mật khẩu — Slow Dating" };
 export default async function ChangePasswordPage() {
   await requireAccount();
   return (
-    <AuthShell title="Đổi mật khẩu" description="Mật khẩu mới cần từ 8 đến 128 ký tự.">
+    <AuthShell home="/game" title="Đổi mật khẩu" description="Mật khẩu mới cần từ 8 đến 128 ký tự.">
       <ChangePasswordForm />
       <Link href="/trang-ca-nhan" className="account-text-link settings-back">Về trang cá nhân</Link>
     </AuthShell>

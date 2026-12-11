@@ -19,19 +19,38 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { catchLetter, saveSentLetter } from "../activity-actions";
 import Brand from "../brand";
 import { characters, type Letter } from "../letters";
-import { MusicToggle } from "../music";
+import { MusicToggle, useSoundEnabled } from "../music";
 import { enterFullscreen, type Profile } from "../profile";
-import FishingScene, { bottleSpots, type SceneMotion } from "./fishing-scene";
+import FishingScene, { bottleSpots, castHold, castSplash, castWhip, type SceneMotion } from "./fishing-scene";
+import { createFishingSound } from "./fishing-sound";
 import LetterFeedback from "./letter-feedback";
 
-const castDuration = 3300;
+const castDuration = 1900;
+const reelDuration = 1500;
 const releaseDuration = 3450;
+
+const pause = (duration: number) => new Promise<void>((resolve) => { setTimeout(resolve, duration); });
+
+async function findLetter(): Promise<{ letter?: Letter | null; remaining?: number; error?: string }> {
+  try {
+    return await catchLetter();
+  } catch {
+    return { error: "Chưa câu được thư. Bạn thử lại nhé." };
+  }
+}
+
+function CaughtLink({ onClick }: { onClick: () => void }) {
+  return (
+    <Link href="/trang-ca-nhan?muc=da-cau" className="account-text-link caught-link" onClick={onClick}>
+      Xem lại các chai đã câu
+    </Link>
+  );
+}
 
 export default function FishingGame({ profile, initialBottleCount, initialReleasedCount }: {
   profile: Profile; initialBottleCount: number; initialReleasedCount: number;
 }) {
   const [motion, setMotion] = useState<SceneMotion | null>(null);
-  const [lastLetter, setLastLetter] = useState<string | null>(null);
   const [dialog, setDialog] = useState<Letter | "help" | "compose" | "empty" | null>(
     null,
   );
@@ -39,7 +58,6 @@ export default function FishingGame({ profile, initialBottleCount, initialReleas
   const [draftError, setDraftError] = useState("");
   const [releasedCount, setReleasedCount] = useState(initialReleasedCount);
   const [bottleCount, setBottleCount] = useState(initialBottleCount);
-  const [looking, setLooking] = useState(false);
   const [fishingError, setFishingError] = useState("");
   const [sending, setSending] = useState(false);
   const [sent, setSent] = useState(false);
@@ -52,6 +70,9 @@ export default function FishingGame({ profile, initialBottleCount, initialReleas
   const composeButton = useRef<HTMLButtonElement>(null);
   const draftField = useRef<HTMLTextAreaElement>(null);
   const mounted = useRef(false);
+  const soundEnabled = useSoundEnabled();
+  const soundOn = useRef(soundEnabled);
+  const [sound] = useState(createFishingSound);
 
   useEffect(() => {
     mounted.current = true;
@@ -65,8 +86,14 @@ export default function FishingGame({ profile, initialBottleCount, initialReleas
       mounted.current = false;
       document.removeEventListener("fullscreenchange", syncFullscreen);
       if (timer.current !== null) clearTimeout(timer.current);
+      sound.close();
     };
-  }, []);
+  }, [sound]);
+
+  useEffect(() => {
+    soundOn.current = soundEnabled;
+    if (!soundEnabled) sound.stop();
+  }, [sound, soundEnabled]);
 
   useEffect(() => {
     const element = dialogRef.current;
@@ -76,42 +103,38 @@ export default function FishingGame({ profile, initialBottleCount, initialReleas
   async function startFishing() {
     if (busy.current || timer.current !== null) return;
     busy.current = true;
-    setLooking(true);
     setFishingError("");
     setSent(false);
-    try {
-      const { letter, count, error } = await catchLetter(lastLetter);
-      if (!mounted.current) return;
-      if (error) {
-        setFishingError(error);
-        return;
-      }
-      const available = count ?? 0;
-      setBottleCount(available);
-      if (!letter) {
-        setDialog("empty");
-        return;
-      }
-      const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-      const duration = reducedMotion ? 160 : castDuration;
-      setMotion({
-        kind: "cast",
-        start: performance.now(),
-        duration,
-        spot: Math.floor(Math.random() * Math.min(available, bottleSpots.length)),
-      });
-      timer.current = setTimeout(() => {
-        timer.current = null;
-        setMotion(null);
-        setLastLetter(letter.id);
-        setDialog(letter);
-      }, duration);
-    } catch {
-      if (mounted.current) setFishingError("Chưa câu được thư. Bạn thử lại nhé.");
-    } finally {
-      busy.current = false;
-      if (mounted.current) setLooking(false);
+
+    // The line goes out right away while the server picks a letter.
+    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const castTime = reducedMotion ? 160 : castDuration;
+    const reelTime = reducedMotion ? 160 : reelDuration;
+    // Take the last visible bottle so the others stay put, unless another one drifts in to replace it.
+    const spot = bottleCount > 0 && bottleCount <= bottleSpots.length
+      ? bottleCount - 1
+      : Math.floor(Math.random() * bottleSpots.length);
+    const cast = { kind: "cast", start: performance.now(), duration: castTime, spot } as const;
+    setMotion({ ...cast, reel: null });
+    if (soundOn.current && !reducedMotion) {
+      sound.cast((castWhip / castHold) * castTime, (castSplash / castHold) * castTime);
     }
+
+    const [{ letter = null, remaining = 0, error }] = await Promise.all([findLetter(), pause(castTime)]);
+    if (!mounted.current) return;
+    setMotion({ ...cast, reel: { start: performance.now(), duration: reelTime, caught: letter !== null } });
+    if (soundOn.current) sound.reel(Math.max(reelTime, 600));
+
+    await pause(reelTime);
+    if (!mounted.current) return;
+    busy.current = false;
+    setMotion(null);
+    if (error) {
+      setFishingError(error);
+      return;
+    }
+    setBottleCount(remaining);
+    setDialog(letter ?? "empty");
   }
 
   async function sendLetter(event: FormEvent<HTMLFormElement>) {
@@ -172,18 +195,16 @@ export default function FishingGame({ profile, initialBottleCount, initialReleas
   const reading = typeof dialog === "object" ? dialog : null;
   const casting = motion?.kind === "cast";
   const releasing = motion?.kind === "release";
-  const actionUnavailable = sending || looking || motion !== null;
+  const actionUnavailable = sending || motion !== null;
   const status = releasing
     ? "Đang thả chai…"
     : casting
-      ? "Đang câu thư…"
-      : looking
-        ? "Đang tìm chai…"
+      ? motion.reel ? "Đang kéo về…" : "Đang câu thư…"
         : sent
           ? "Chai đã trôi ra vịnh!"
           : bottleCount
             ? `${bottleCount} chai phù hợp`
-            : "Chưa có chai phù hợp";
+            : "Chưa có chai mới";
   const character = characters[profile.gender];
 
   return (
@@ -260,11 +281,11 @@ export default function FishingGame({ profile, initialBottleCount, initialReleas
           <div>
             <strong>{status}</strong>
             <p>
-              {fishingError || (motion || looking
+              {fishingError || (motion
                 ? "Đợi thêm một chút nhé."
                 : sent
                   ? "Xem lại trong Trang cá nhân"
-                  : bottleCount ? "Tâm sự ẩn danh từ người dùng khác" : "Đang chờ thư phù hợp từ người khác.")}
+                  : bottleCount ? "Tâm sự ẩn danh từ người dùng khác" : "Chai đã câu nằm trong Trang cá nhân")}
             </p>
           </div>
         </div>
@@ -289,7 +310,7 @@ export default function FishingGame({ profile, initialBottleCount, initialReleas
             disabled={actionUnavailable}
           >
             <Fish size={21} aria-hidden="true" />
-            {casting || looking ? "Đang câu…" : "Bắt đầu câu"}
+            {casting ? "Đang câu…" : "Bắt đầu câu"}
             <ArrowRight className="fish-arrow" size={17} aria-hidden="true" />
           </button>
         </div>
@@ -382,16 +403,18 @@ export default function FishingGame({ profile, initialBottleCount, initialReleas
                   <Heart size={14} aria-hidden="true" /> Một người xa lạ
                 </p>
                 <LetterFeedback key={reading.id} id={reading.id} />
+                <CaughtLink onClick={exitFullscreen} />
               </>
             ) : dialog === "empty" ? (
               <>
                 <div className="help-icon" aria-hidden="true">
                   <Fish size={24} />
                 </div>
-                <h2 id="dialog-title">Chưa có chai phù hợp</h2>
+                <h2 id="dialog-title">Chưa có chai mới</h2>
                 <p className="wizard-description">
-                  Bạn có thể câu thư ẩn danh khi một tài khoản khác thả chai phù hợp với mục <strong>Quan tâm đến</strong> của bạn.
+                  Mỗi chai chỉ câu được một lần. Bạn có thể câu tiếp khi một tài khoản khác thả chai phù hợp với mục <strong>Quan tâm đến</strong> của bạn.
                 </p>
+                <CaughtLink onClick={exitFullscreen} />
               </>
             ) : (
               <>
@@ -406,6 +429,10 @@ export default function FishingGame({ profile, initialBottleCount, initialReleas
                   </li>
                   <li>
                     Đọc thư ẩn danh rồi quay lại vịnh để câu tiếp khi bạn muốn.
+                  </li>
+                  <li>
+                    Mỗi chai chỉ câu được một lần. Thư đã câu được cất trong{" "}
+                    <strong>Trang cá nhân → Đã câu</strong>.
                   </li>
                   <li>
                     Bấm <strong>Viết tâm sự</strong> để gửi lời của bạn vào một

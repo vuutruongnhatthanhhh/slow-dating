@@ -9,14 +9,12 @@ import type { Letter } from "./letters";
 const needsLogin = "Bạn cần đăng nhập lại để tiếp tục.";
 const unavailable = "Lá thư này hiện không mở được.";
 
-export async function catchLetter(lastLetter: string | null) {
+export async function catchLetter() {
   const auth = await authenticatedClient();
   if (!auth) return { error: needsLogin };
-  const { data, error } = await auth.supabase.rpc("slow_dating_catch_letter", {
-    previous_letter: isLetterId(lastLetter) ? lastLetter : null,
-  }).maybeSingle<Letter & { bottle_count: number }>();
+  const { data, error } = await auth.supabase.rpc("slow_dating_catch_letter").maybeSingle<Letter & { bottle_count: number }>();
   if (error) return { error: "Chưa câu được thư. Bạn thử lại nhé." };
-  return { letter: data ? { id: data.id, body: data.body } : null, count: data?.bottle_count ?? 0 };
+  return { letter: data ? { id: data.id, body: data.body } : null, remaining: data ? data.bottle_count - 1 : 0 };
 }
 
 export async function saveSentLetter(body: string) {

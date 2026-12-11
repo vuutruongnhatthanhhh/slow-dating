@@ -6,7 +6,7 @@ import { heldBottleSize, throwAt } from "./bottle-release";
 import { drawCharacter } from "./fishing-character";
 
 export type SceneMotion = { start: number; duration: number } & (
-  { kind: "cast"; spot: number } | { kind: "release" }
+  { kind: "cast"; spot: number; reel: { start: number; duration: number; caught: boolean } | null } | { kind: "release" }
 );
 type Point = { x: number; y: number };
 type Surface = { width: number; height: number; ratio: number };
@@ -36,10 +36,23 @@ const releasedSpots = [
 ];
 const splashAt = .84;
 
+// The cast pauses at castHold until the letter arrives, then the reel plays the rest.
+export const castHold = .62;
+export const castWhip = .20;
+export const castSplash = .43;
+const reelStart = .64;
+
 const clamp = (value: number, low: number, high: number) => Math.max(low, Math.min(value, high));
 const mix = (a: number, b: number, amount: number) => a + (b - a) * amount;
 const ease = (p: number) => p * p * (3 - 2 * p);
 const phase = (progress: number, start: number, end: number) => clamp((progress - start) / (end - start), 0, 1);
+
+function motionProgress(motion: SceneMotion, now: number) {
+  const progress = clamp((now - motion.start) / motion.duration, 0, 1);
+  if (motion.kind === "release") return progress;
+  const { reel } = motion;
+  return reel ? mix(castHold, 1, clamp((now - reel.start) / reel.duration, 0, 1)) : progress * castHold;
+}
 
 function loadArt(file: string) {
   const art = new Image();
@@ -167,18 +180,18 @@ function drawBoat(ctx: CanvasRenderingContext2D, sprite: HTMLImageElement, front
 }
 
 function floatPosition(base: Point, target: Point, tip: Point, progress: number, lift: number): Point {
-  if (progress < .20) return base;
-  if (progress < .43) {
-    const arc = phase(progress, .20, .43);
+  if (progress < castWhip) return base;
+  if (progress < castSplash) {
+    const arc = phase(progress, castWhip, castSplash);
     return { x: mix(base.x, target.x, arc), y: mix(base.y, target.y, arc) - Math.sin(arc * Math.PI) * lift * .70 };
   }
-  if (progress < .64) return target;
-  const pull = ease(phase(progress, .64, .94));
+  if (progress < reelStart) return target;
+  const pull = ease(phase(progress, reelStart, .94));
   return { x: mix(target.x, tip.x + 14, pull), y: mix(target.y, tip.y + lift * .43, pull) };
 }
 
 function drawLine(ctx: CanvasRenderingContext2D, tip: Point, float: Point, progress: number) {
-  const loose = progress >= .64 ? 7 : 23;
+  const loose = progress >= reelStart ? 7 : 23;
   const middleX = mix(tip.x, float.x, .69);
   const middleY = mix(tip.y, float.y, .55) - loose;
   ctx.beginPath();
@@ -225,6 +238,7 @@ function drawFrame(
 ) {
   const { width, height, ratio } = surface;
   const spot = motion?.kind === "cast" ? motion.spot : undefined;
+  const hooked = motion?.kind === "cast" && motion.reel?.caught === true && progress >= reelStart;
   const releasing = motion?.kind === "release";
   ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
   ctx.clearRect(0, 0, width, height);
@@ -232,7 +246,7 @@ function drawFrame(
   const pitch = Math.sin(time * 1.48) * .022 + Math.sin(Math.PI * progress) * .016;
   const boat = { x: width * .45 + Math.sin(time * 1.1) * 4 * scale, y: height * .675 + Math.sin(time * 1.48) * 5.8 * scale };
   const bottleScale = clamp(width / 820, .62, 1.12);
-  const visibleBottles = bottleSpots.slice(0, bottleCount).map((item, index) => ({
+  const bottles = bottleSpots.map((item, index) => ({
     ...item,
     point: {
       x: item.x * width + Math.sin(time * .75 + index) * (4 + item.y * 3),
@@ -240,12 +254,13 @@ function drawFrame(
     },
     angle: item.angle + Math.sin(time * 1.35 + index) * .10,
   }));
-  const chosen = spot === undefined ? null : visibleBottles[spot];
+  const visibleBottles = bottles.slice(0, bottleCount);
+  const chosen = spot === undefined ? null : bottles[spot];
   const leftward = chosen ? clamp((boat.x - chosen.point.x + 55 * scale) / (290 * scale), 0, 1) : 0;
   drawWater(ctx, width, height, boat, scale, time);
 
   visibleBottles.forEach((item, index) => {
-    if (item.y < .78 && !(index === spot && progress >= .64)) {
+    if (item.y < .78 && !(index === spot && hooked)) {
       drawBottle(ctx, art.bottle, item.point, item.size * bottleScale, item.angle, true);
     }
   });
@@ -260,7 +275,7 @@ function drawFrame(
   drawBoat(ctx, art.boat, true);
   ctx.restore();
   visibleBottles.forEach((item, index) => {
-    if (item.y >= .78 && !(index === spot && progress >= .64)) {
+    if (item.y >= .78 && !(index === spot && hooked)) {
       drawBottle(ctx, art.bottle, item.point, item.size * bottleScale, item.angle, true);
     }
   });
@@ -284,9 +299,9 @@ function drawFrame(
   } : idle;
   const float = chosen ? floatPosition(idle, cork, tip, progress, 114 * scale) : idle;
   drawLine(ctx, tip, float, progress);
-  if (chosen && progress >= .64) {
-    const tilt = chosen.angle * (1 - phase(progress, .64, .90)) + Math.sin(time * 7) * .17;
-    const size = (chosen.size + 6 * phase(progress, .64, .94)) * bottleScale;
+  if (chosen && hooked) {
+    const tilt = chosen.angle * (1 - phase(progress, reelStart, .90)) + Math.sin(time * 7) * .17;
+    const size = (chosen.size + 6 * phase(progress, reelStart, .94)) * bottleScale;
     drawBottle(ctx, art.bottle, {
       x: float.x - Math.sin(tilt) * size * .42,
       y: float.y + Math.cos(tilt) * size * .42,
@@ -295,7 +310,7 @@ function drawFrame(
     drawFloat(ctx, float, time, clamp(scale, .63, 1));
   }
   if (chosen) {
-    for (const splash of [.43, .64]) {
+    for (const splash of [castSplash, reelStart]) {
       if (progress >= splash && progress <= splash + .18) {
         const spread = phase(progress, splash, splash + .18);
         ring(ctx, chosen.point.x, chosen.point.y + 3, (10 + spread * 35) * bottleScale, (1 - spread) * .7);
@@ -334,7 +349,7 @@ export default function FishingScene({ gender, motion, bottleCount, releasedCoun
       if (!viewport.width || !viewport.height) return;
       const { motion, bottleCount, releasedCount } = active.current;
       const current = reduced.matches ? null : motion;
-      const progress = current ? clamp((now - current.start) / current.duration, 0, 1) : 0;
+      const progress = current ? motionProgress(current, now) : 0;
       drawFrame(ctx, viewport, art, gender, reduced.matches ? 0 : (now - start) / 1000, progress, current, bottleCount, releasedCount);
     }
 

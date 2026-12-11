@@ -1,11 +1,13 @@
 "use client";
 
 import { Heart, MessageCircle, Send, UserRoundCheck, UserRoundPlus } from "lucide-react";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { emptyReaction } from "../activity";
 import { loadReaction, sendLetterComment, setReactionFlag } from "../activity-actions";
 
 export default function LetterFeedback({ id }: { id: string }) {
+  const commentsId = useId();
+  const draftId = useId();
   const [value, setValue] = useState(emptyReaction);
   const [expanded, setExpanded] = useState(false);
   const [draft, setDraft] = useState("");
@@ -56,13 +58,18 @@ export default function LetterFeedback({ id }: { id: string }) {
   async function toggleFlag(key: "liked" | "connected") {
     if (loading || pending) return;
     const next = !value[key];
+    const show = (on: boolean) => setValue((old) => ({ ...old, [key]: on }));
     setPending(true);
     setError("");
+    show(next);
     try {
       const result = await setReactionFlag(id, key, next);
-      if (result.error) setError(result.error);
-      else setValue((old) => ({ ...old, [key]: next }));
+      if (result.error) {
+        show(!next);
+        setError(result.error);
+      }
     } catch {
+      show(!next);
       setError("Chưa lưu được tương tác.");
     } finally {
       setPending(false);
@@ -76,7 +83,7 @@ export default function LetterFeedback({ id }: { id: string }) {
           onClick={() => void toggleFlag("liked")}>
           <Heart size={16} aria-hidden="true" /> Thích
         </button>
-        <button type="button" aria-expanded={expanded} aria-controls="letter-comments" onClick={() => setExpanded(!expanded)}>
+        <button type="button" aria-expanded={expanded} aria-controls={commentsId} onClick={() => setExpanded(!expanded)}>
           <MessageCircle size={16} aria-hidden="true" /> Bình luận
           {value.comments.length > 0 && <span className="comment-count">{value.comments.length}</span>}
         </button>
@@ -88,8 +95,8 @@ export default function LetterFeedback({ id }: { id: string }) {
         </button>
       </div>
       {error && <p className="form-error" role="alert">{error}</p>}
-      {value.connected && <p className="connection-status" role="status">Đã lưu lời mời kết nối.</p>}
-      <section className="letter-comments" id="letter-comments" hidden={!expanded} aria-label="Bình luận">
+      {value.connected && !pending && <p className="connection-status" role="status">Đã lưu lời mời kết nối.</p>}
+      <section className="letter-comments" id={commentsId} hidden={!expanded} aria-label="Bình luận">
         {value.comments.length > 0 && (
           <ul className="comment-list">
             {value.comments.map(({ id, body, mine }) => (
@@ -98,8 +105,8 @@ export default function LetterFeedback({ id }: { id: string }) {
           </ul>
         )}
         <form className="comment-form" onSubmit={addComment}>
-          <label htmlFor="comment-draft">Bình luận của bạn</label>
-          <textarea ref={field} id="comment-draft" rows={2} value={draft} onChange={(event) => setDraft(event.target.value)}
+          <label htmlFor={draftId}>Bình luận của bạn</label>
+          <textarea ref={field} id={draftId} rows={2} value={draft} onChange={(event) => setDraft(event.target.value)}
             placeholder="Gửi vài lời đến người viết…" />
           <button type="submit" className="button button-green" disabled={loading || pending || !draft.trim()}>
             Gửi bình luận <Send size={15} aria-hidden="true" />

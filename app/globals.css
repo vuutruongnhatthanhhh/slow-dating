@@ -521,7 +521,7 @@ button, a, input { -webkit-tap-highlight-color: transparent; }
 .profile-actions .button { min-height: 36px; font-size: 11px; }
 .profile-nav {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   padding: 0 24px 11px;
   gap: 7px;
   border-bottom: 1px solid #ece2d5;
@@ -546,7 +546,7 @@ button, a, input { -webkit-tap-highlight-color: transparent; }
 .profile-empty { min-height: 134px; display: grid; align-content: center; justify-items: center; color: var(--muted); font-size: 13px; }
 .profile-empty svg { color: #71917a; }
 .profile-empty p { text-align: center; margin: 10px 0 0; }
-.activity-list { display: grid; gap: 10px; }
+.activity-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
 .activity-card { padding: 14px; border: 1px solid #eee2d4; border-radius: 12px; background: #fffdf7; }
 .activity-card p, .profile-comments li { white-space: pre-wrap; overflow-wrap: anywhere; }
 .activity-topic { display: block; font-size: 10px; font-weight: 700; color: var(--rose); margin-bottom: 4px; }
@@ -602,6 +602,25 @@ button, a, input { -webkit-tap-highlight-color: transparent; }
 .name-field select { width: 100%; min-height: 41px; padding: 7px 10px; border: 1px solid #e4dacb; border-radius: 9px; background: #fffcf7; color: var(--ink); font: inherit; }
 .settings-back { display: inline-block; margin-top: 11px; }
 .game-profile img { object-fit: cover; }
+.caught-link { display: block; width: fit-content; margin: 0 0 15px; }
+.activity-letter .letter-feedback { margin: 12px 0 2px; }
+.activity-letter .comment-list p { margin: 2px 0 0; }
+
+.skeleton {
+  display: block;
+  border-radius: 9px;
+  background: linear-gradient(100deg, #eee5d8 35%, #f8f2e8 50%, #eee5d8 65%) 0 0 / 250% 100%;
+  animation: skeleton-shine 1.4s linear infinite;
+}
+.skeleton-form { display: grid; gap: 14px; }
+.skeleton-form .skeleton { height: 45px; }
+.skeleton-title { width: min(190px, 50vw); height: 30px; margin-top: 4px; }
+.skeleton-tab { height: 45px; }
+.skeleton-card { height: 78px; }
+@keyframes skeleton-shine {
+  from { background-position: 100% 0; }
+  to { background-position: -66% 0; }
+}
 
 @media (max-width: 770px) {
   .header-inner, .wizard-shell { width: calc(100% - 34px); }
@@ -614,6 +633,21 @@ button, a, input { -webkit-tap-highlight-color: transparent; }
   .wizard-progress { margin-bottom: 13px; }
   .wizard-description { margin-bottom: 15px; font-size: 13px; }
   .game-background { object-fit: cover; object-position: 28% center; }
+}
+
+@media (max-width: 660px) {
+  .profile-nav button {
+    display: grid;
+    align-content: center;
+    grid-template-columns: auto auto;
+    grid-template-areas: "icon count" "label label";
+    gap: 2px 4px;
+    padding: 4px 2px;
+    font-size: 10px;
+  }
+  .profile-nav button svg { grid-area: icon; width: 13px; justify-self: end; }
+  .profile-nav button span { grid-area: label; white-space: nowrap; }
+  .profile-nav button strong { grid-area: count; justify-self: start; }
 }
 
 @media (max-width: 550px) {
@@ -664,18 +698,6 @@ button, a, input { -webkit-tap-highlight-color: transparent; }
   .profile-actions { grid-area: actions; justify-content: flex-start; margin-left: 0; }
   .profile-actions .button { min-height: 32px; padding-inline: 8px; gap: 4px; }
   .profile-nav { padding-inline: 10px; gap: 5px; }
-  .profile-nav button {
-    display: grid;
-    align-content: center;
-    grid-template-columns: auto auto;
-    grid-template-areas: "icon count" "label label";
-    gap: 2px 4px;
-    padding: 4px 2px;
-    font-size: 10px;
-  }
-  .profile-nav button svg { grid-area: icon; width: 13px; justify-self: end; }
-  .profile-nav button span { grid-area: label; white-space: nowrap; }
-  .profile-nav button strong { grid-area: count; justify-self: start; }
   .profile-activity, .profile-storage { padding-inline: 13px; }
 }
 

@@ -51,12 +51,16 @@ export function MusicProvider({ children }: { children: ReactNode }) {
   );
 }
 
+export function useSoundEnabled() {
+  return useContext(MusicContext).enabled;
+}
+
 export function MusicToggle({ className }: { className: string }) {
   const { enabled, toggle } = useContext(MusicContext);
   const Icon = enabled ? Volume2 : VolumeX;
   return (
-    <button type="button" className={className} aria-label="Nhạc nền" aria-pressed={enabled}
-      title={enabled ? "Tắt nhạc nền" : "Bật nhạc nền"} onClick={toggle} data-music-toggle>
+    <button type="button" className={className} aria-label="Âm thanh" aria-pressed={enabled}
+      title={enabled ? "Tắt âm thanh" : "Bật âm thanh"} onClick={toggle} data-music-toggle>
       <Icon size={18} aria-hidden="true" />
     </button>
   );

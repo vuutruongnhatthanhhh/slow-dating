@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, Heart, KeyRound, MessageCircle, PenLine, UserRoundPlus } from "lucide-react";
+import { ArrowLeft, Fish, Heart, KeyRound, MessageCircle, PenLine, UserRoundPlus } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
 import { useActionState, useState } from "react";
@@ -8,12 +8,14 @@ import { type ProfileLetter, type Reactions } from "../activity";
 import { publishSavedLetter } from "../activity-actions";
 import { logout } from "../auth/actions";
 import Brand from "../brand";
+import LetterFeedback from "../game/letter-feedback";
 import { characters, type Letter } from "../letters";
 import { MusicToggle } from "../music";
 import { type Profile } from "../profile";
 
 const sections = [
   { id: "posts", name: "Đã viết", icon: PenLine, empty: "Bạn chưa viết tâm sự nào." },
+  { id: "caught", name: "Đã câu", icon: Fish, empty: "Những chai bạn câu được sẽ nằm ở đây." },
   { id: "likes", name: "Đã thích", icon: Heart, empty: "Những lá thư bạn thích sẽ xuất hiện ở đây." },
   { id: "comments", name: "Bình luận", icon: MessageCircle, empty: "Bạn chưa bình luận về lá thư nào." },
   { id: "connections", name: "Kết nối", icon: UserRoundPlus, empty: "Bạn chưa gửi lời mời kết nối nào." },
@@ -35,6 +37,21 @@ function ActivityLetter({ letter, comments, connection }: { letter: Letter; comm
         </ul>
       )}
       {connection && <p className="profile-connection">Đã lưu lời mời kết nối</p>}
+    </article>
+  );
+}
+
+function CaughtLetter({ letter }: { letter: Letter }) {
+  const [opened, setOpened] = useState(false);
+
+  return (
+    <article className="activity-card">
+      <details className="activity-letter" onToggle={(event) => { if (event.currentTarget.open) setOpened(true); }}>
+        <summary><strong>{letter.body.replace(/\s+/g, " ").trim()}</strong></summary>
+        <p>{letter.body}</p>
+        <small>Một người xa lạ</small>
+        {opened && <LetterFeedback id={letter.id} />}
+      </details>
     </article>
   );
 }
@@ -71,16 +88,16 @@ function OwnLetter({ post }: { post: ProfileLetter }) {
   );
 }
 
-export default function PersonalProfile({ profile, posts, letters, reactions }: {
-  profile: Profile; posts: ProfileLetter[]; letters: Letter[]; reactions: Reactions;
+export default function PersonalProfile({ profile, posts, letters, caught, reactions, initialSection }: {
+  profile: Profile; posts: ProfileLetter[]; letters: Letter[]; caught: Letter[]; reactions: Reactions; initialSection: Section;
 }) {
-  const [section, setSection] = useState<Section>("posts");
+  const [section, setSection] = useState(initialSection);
 
   const likes = letters.filter(({ id }) => reactions[id]?.liked);
   const discussed = letters.filter(({ id }) => reactions[id]?.comments.length);
   const connections = letters.filter(({ id }) => reactions[id]?.connected);
   const counts = {
-    posts: posts.length, likes: likes.length,
+    posts: posts.length, caught: caught.length, likes: likes.length,
     comments: discussed.reduce((sum, { id }) => sum + reactions[id].comments.length, 0),
     connections: connections.length,
   };
@@ -128,6 +145,7 @@ export default function PersonalProfile({ profile, posts, letters, reactions }: 
             ) : (
               <div className="activity-list">
                 {section === "posts" && posts.map((post) => <OwnLetter key={post.id} post={post} />)}
+                {section === "caught" && caught.map((letter) => <CaughtLetter key={letter.id} letter={letter} />)}
                 {section === "likes" && likes.map((letter) => <ActivityLetter key={letter.id} letter={letter} />)}
                 {section === "comments" && discussed.map((letter) => <ActivityLetter key={letter.id} letter={letter} comments={reactions[letter.id].comments} />)}
                 {section === "connections" && connections.map((letter) => <ActivityLetter key={letter.id} letter={letter} connection />)}

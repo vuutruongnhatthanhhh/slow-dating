@@ -1,6 +1,7 @@
 import "server-only";
 import { isAuthRetryableFetchError } from "@supabase/supabase-js";
 import { redirect } from "next/navigation";
+import { cache } from "react";
 import { type Gender } from "../app/letters";
 import { type Interest, type Profile } from "../app/profile";
 import { serverSupabase } from "./supabase/server";
@@ -16,7 +17,8 @@ export function avatarUrl(path: string | null) {
   return path ? `/api/profile/avatar/${path.split("/").at(-1)}` : null;
 }
 
-export async function authenticatedClient() {
+// Pages can load their data alongside the profile without checking the session twice.
+export const authenticatedClient = cache(async () => {
   const supabase = await serverSupabase();
   if (!supabase) return null;
   const { data: { user }, error } = await supabase.auth.getUser();
@@ -24,7 +26,7 @@ export async function authenticatedClient() {
     throw new Error("Chưa thể kiểm tra phiên đăng nhập.", { cause: error });
   }
   return user?.email_confirmed_at ? { supabase, user } : null;
-}
+});
 
 export async function account() {
   const auth = await authenticatedClient();

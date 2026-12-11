@@ -17,10 +17,12 @@ export async function readRows<T>(query: (start: number, end: number) => RowPage
 }
 
 export async function profileActivity(supabase: SupabaseClient) {
-  const [posts, letters, flags, comments, incoming] = await Promise.all([
+  const [posts, letters, caught, flags, comments, incoming] = await Promise.all([
     readRows<Letter & { published: boolean }>((start, end) => supabase.from("slow_dating_posts")
       .select("id, body, published").order("created_at", { ascending: false }).order("id").range(start, end)),
     readRows<Letter>((start, end) => supabase.rpc("slow_dating_activity_letters").order("id").range(start, end)),
+    readRows<Letter>((start, end) => supabase.rpc("slow_dating_caught_letters")
+      .order("caught_at", { ascending: false }).order("id").range(start, end)),
     readRows<{ post_id: string; liked: boolean; connected: boolean }>((start, end) => supabase.from("slow_dating_reactions")
       .select("post_id, liked, connected").not("post_id", "is", null).order("post_id").range(start, end)),
     readRows<Letter & { post_id: string }>((start, end) => supabase.from("slow_dating_comments")
@@ -39,5 +41,5 @@ export async function profileActivity(supabase: SupabaseClient) {
     ...post,
     ...(feedback.get(post.id) ?? { likes: 0, connections: 0, comments: [] }),
   }));
-  return { posts: profilePosts, letters, reactions };
+  return { posts: profilePosts, letters, caught, reactions };
 }

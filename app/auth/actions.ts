@@ -38,7 +38,7 @@ export async function submitAuth(mode: AuthMode, _state: AuthState, form: FormDa
     if (error) return { error: error.status === 429 ? "Bạn thử lại sau ít phút nhé." : "Email hoặc mật khẩu chưa đúng." };
     await rememberLoginEmail(email);
     (await cookies()).delete(recoveryCookie);
-    redirect("/");
+    redirect("/game");
   }
 
   if (mode === "reset") {

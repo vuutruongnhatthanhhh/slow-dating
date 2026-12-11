@@ -4,13 +4,13 @@ import type { ReactNode } from "react";
 import Brand from "../brand";
 import { MusicToggle } from "../music";
 
-export default function AuthShell({ title, description, children }: {
-  title?: string; description?: string; children: ReactNode;
+export default function AuthShell({ title, description, home = "/", children }: {
+  title?: string; description?: string; home?: string; children: ReactNode;
 }) {
   return (
     <>
       <header className="site-header"><div className="header-inner">
-        <Link href="/"><Brand /></Link>
+        <Link href={home}><Brand /></Link>
         <MusicToggle className="icon-button" />
       </div></header>
       <main className="wizard-shell account-shell">
