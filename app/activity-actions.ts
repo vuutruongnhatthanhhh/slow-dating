@@ -1,10 +1,16 @@
 "use server";
 
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { revalidatePath } from "next/cache";
 import { authenticatedClient } from "../lib/account";
 import { readRows } from "../lib/activity";
 import { isLetterId, type LetterComment } from "./activity";
 import type { Letter } from "./letters";
+
+async function postMatch(supabase: SupabaseClient, post: string) {
+  const { data } = await supabase.rpc("slow_dating_post_match", { target: post }).maybeSingle<{ id: string }>();
+  return data?.id ?? null;
+}
 
 const needsLogin = "Bạn cần đăng nhập lại để tiếp tục.";
 const unavailable = "Lá thư này hiện không mở được.";
@@ -47,8 +53,9 @@ export async function loadReaction(id: string) {
   if (!auth) return { error: needsLogin };
   if (!isLetterId(id)) return { error: unavailable };
   try {
-    const [flags, comments] = await Promise.all([
+    const [flags, matchId, comments] = await Promise.all([
       auth.supabase.from("slow_dating_reactions").select("liked, connected").eq("post_id", id).maybeSingle(),
+      postMatch(auth.supabase, id),
       readRows<LetterComment>((start, end) => auth.supabase.rpc("slow_dating_letter_comments", { target: id })
         .order("created_at").order("id").range(start, end)),
     ]);
@@ -57,7 +64,7 @@ export async function loadReaction(id: string) {
       liked: flags.data?.liked ?? false,
       connected: flags.data?.connected ?? false,
       comments: comments.map(({ id, body, mine }) => ({ id, body, mine })),
-    } };
+    }, matchId };
   } catch {
     return { error: "Chưa tải được lượt tương tác." };
   }
@@ -72,7 +79,8 @@ export async function setReactionFlag(id: string, key: "liked" | "connected", va
     .upsert({ user_id: auth.user.id, letter_id: id, [key]: value }, { onConflict: "user_id,letter_id" });
   if (error) return { error: "Chưa lưu được tương tác. Bạn thử lại nhé." };
   revalidatePath("/trang-ca-nhan");
-  return {};
+  // A connection request can complete a match when the author already asked to connect.
+  return { matchId: key === "connected" && value ? await postMatch(auth.supabase, id) : null };
 }
 
 export async function sendLetterComment(id: string, body: string) {

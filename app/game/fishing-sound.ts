@@ -90,6 +90,35 @@ export function playReel(session: Session, duration: number) {
   }
 }
 
+/**
+ * The letter is rolled into the bottle, the cork pops in, the bottle is thrown and lands in the bay.
+ * Times are in milliseconds from now.
+ */
+export function playRelease(session: Session, { sealAt, throwAt, splashAt }: { sealAt: number; throwAt: number; splashAt: number }) {
+  const seal = session.now + sealAt / 1000;
+  const thrown = session.now + throwAt / 1000;
+  const splash = session.now + splashAt / 1000;
+  // Paper rustling as the letter is rolled up and slid in.
+  for (let at = seal - .9; at < seal - .3; at += .07 + Math.random() * .06) {
+    noise(session, { at, length: .06, peak: .07 + Math.random() * .05, from: 3800 + Math.random() * 1400, q: 1.4, attack: .008 });
+  }
+  // The rolled letter taps the glass.
+  tone(session, { at: seal - .26, length: .22, peak: .09, from: 2650, attack: .002 });
+  tone(session, { at: seal - .26, length: .16, peak: .05, from: 3970, attack: .002 });
+  // The cork squeaks in, then pops home.
+  tone(session, { at: seal - .12, length: .1, peak: .06, from: 820, to: 1250, attack: .01, type: "triangle" });
+  tone(session, { at: seal, length: .09, peak: .32, from: 520, to: 170, attack: .002 });
+  noise(session, { at: seal, length: .05, peak: .12, from: 1500, q: 2, attack: .001 });
+  // The arm swings and the bottle flies.
+  noise(session, { at: thrown - .2, length: .42, peak: .42, from: 420, to: 2300, q: 1.2, attack: .17 });
+  noise(session, { at: thrown + .15, length: Math.max(.2, splash - thrown - .2), peak: .05, from: 1800, to: 900, q: 3, attack: .05 });
+  // A heavier splash than the float, then the bottle bobs.
+  tone(session, { at: splash, length: .22, peak: .22, from: 130, to: 60, attack: .006 });
+  plop(session, splash, 1.1);
+  plop(session, splash + .32, .35);
+  plop(session, splash + .55, .2);
+}
+
 // The sounds are synthesized, so the first cast never waits for an audio file.
 export function createFishingSound() {
   let context: AudioContext | null = null;
@@ -113,6 +142,10 @@ export function createFishingSound() {
     cast(whipAt: number, splashAt: number) {
       const session = begin();
       if (session) playCast(session, whipAt, splashAt);
+    },
+    release(times: Parameters<typeof playRelease>[1]) {
+      const session = begin();
+      if (session) playRelease(session, times);
     },
     reel(duration: number) {
       const session = begin();

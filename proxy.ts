@@ -25,5 +25,5 @@ export async function proxy(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/", "/game", "/gioi-tinh", "/quan-tam", "/trang-ca-nhan/:path*", "/login", "/reset-password"],
+  matcher: ["/", "/game", "/gioi-tinh", "/quan-tam", "/trang-ca-nhan/:path*", "/dao-hoang/:path*", "/login", "/reset-password"],
 };

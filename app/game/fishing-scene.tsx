@@ -34,7 +34,8 @@ const releasedSpots = [
   { x: .77, y: .725 },
   { x: .935, y: .81 },
 ];
-const splashAt = .84;
+export const releaseSplash = .84;
+const splashAt = releaseSplash;
 
 // The cast pauses at castHold until the letter arrives, then the reel plays the rest.
 export const castHold = .62;

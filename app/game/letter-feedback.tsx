@@ -1,9 +1,11 @@
 "use client";
 
-import { Heart, MessageCircle, Send, UserRoundCheck, UserRoundPlus } from "lucide-react";
+import { Heart, MessageCircle, Send, TreePalm, UserRoundCheck, UserRoundPlus } from "lucide-react";
+import Link from "next/link";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { emptyReaction } from "../activity";
 import { loadReaction, sendLetterComment, setReactionFlag } from "../activity-actions";
+import { markMatchesSeen } from "../matches";
 
 export default function LetterFeedback({ id }: { id: string }) {
   const commentsId = useId();
@@ -14,6 +16,7 @@ export default function LetterFeedback({ id }: { id: string }) {
   const [pending, setPending] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [matchId, setMatchId] = useState<string | null>(null);
   const field = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
@@ -21,6 +24,7 @@ export default function LetterFeedback({ id }: { id: string }) {
     loadReaction(id).then((result) => {
       if (cancelled) return;
       if (result.reaction) setValue(result.reaction);
+      if (result.matchId) setMatchId(result.matchId);
       if (result.error) setError(result.error);
     }).catch(() => {
       if (!cancelled) setError("Chưa tải được lượt tương tác.");
@@ -67,6 +71,9 @@ export default function LetterFeedback({ id }: { id: string }) {
       if (result.error) {
         show(!next);
         setError(result.error);
+      } else if (result.matchId) {
+        markMatchesSeen([result.matchId]);
+        setMatchId(result.matchId);
       }
     } catch {
       show(!next);
@@ -95,7 +102,14 @@ export default function LetterFeedback({ id }: { id: string }) {
         </button>
       </div>
       {error && <p className="form-error" role="alert">{error}</p>}
-      {value.connected && !pending && <p className="connection-status" role="status">Đã lưu lời mời kết nối.</p>}
+      {matchId ? (
+        <div className="letter-match" role="status">
+          <p><strong>Người viết cũng muốn kết nối với bạn!</strong> Hai bạn có thể gặp nhau trên đảo hoang.</p>
+          <Link href={`/dao-hoang/${matchId}`} className="button button-pink">
+            <TreePalm size={16} aria-hidden="true" /> Lên đảo hoang
+          </Link>
+        </div>
+      ) : value.connected && !pending && <p className="connection-status" role="status">Đã lưu lời mời kết nối.</p>}
       <section className="letter-comments" id={commentsId} hidden={!expanded} aria-label="Bình luận">
         {value.comments.length > 0 && (
           <ul className="comment-list">

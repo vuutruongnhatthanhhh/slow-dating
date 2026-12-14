@@ -21,9 +21,12 @@ import Brand from "../brand";
 import { characters, type Letter } from "../letters";
 import { MusicToggle, useSoundEnabled } from "../music";
 import { enterFullscreen, type Profile } from "../profile";
-import FishingScene, { bottleSpots, castHold, castSplash, castWhip, type SceneMotion } from "./fishing-scene";
+import FishingScene, { bottleSpots, castHold, castSplash, castWhip, releaseSplash, type SceneMotion } from "./fishing-scene";
+import { throwAt } from "./bottle-release";
 import { createFishingSound } from "./fishing-sound";
 import LetterFeedback from "./letter-feedback";
+import MatchCenter from "./match-center";
+import type { Partner } from "../matches";
 
 const castDuration = 1900;
 const reelDuration = 1500;
@@ -47,8 +50,8 @@ function CaughtLink({ onClick }: { onClick: () => void }) {
   );
 }
 
-export default function FishingGame({ profile, initialBottleCount, initialReleasedCount }: {
-  profile: Profile; initialBottleCount: number; initialReleasedCount: number;
+export default function FishingGame({ profile, initialBottleCount, initialReleasedCount, initialMatches }: {
+  profile: Profile; initialBottleCount: number; initialReleasedCount: number; initialMatches: Partner[];
 }) {
   const [motion, setMotion] = useState<SceneMotion | null>(null);
   const [dialog, setDialog] = useState<Letter | "help" | "compose" | "empty" | null>(
@@ -173,6 +176,10 @@ export default function FishingGame({ profile, initialBottleCount, initialReleas
     ).matches;
     const duration = reducedMotion ? 160 : releaseDuration;
     setMotion({ kind: "release", start: performance.now(), duration });
+    if (soundOn.current && !reducedMotion) {
+      // The cork is home at about half way, matching the scene's bottle animation.
+      sound.release({ sealAt: duration * .5, throwAt: duration * throwAt, splashAt: duration * releaseSplash });
+    }
     setDraft("");
     setSent(false);
     dialogRef.current?.close();
@@ -228,48 +235,53 @@ export default function FishingGame({ profile, initialBottleCount, initialReleas
           <Brand />
           <h1>Đảo tâm sự</h1>
         </div>
-        <div className="game-actions">
-          <MusicToggle className="icon-button game-control" />
-          <button
-            type="button"
-            className="icon-button game-control"
-            onClick={() => setDialog("help")}
-            aria-label="Cách chơi"
-            title="Cách chơi"
-            disabled={actionUnavailable}
-          >
-            <BookOpen size={18} />
-          </button>
-          {canFullscreen && (
+        <div className="game-actions-stack">
+          <div className="game-actions">
             <button
               type="button"
               className="icon-button game-control"
-              aria-label={
-                fullscreen ? "Thoát toàn màn hình" : "Mở toàn màn hình"
-              }
-              title={fullscreen ? "Thoát toàn màn hình" : "Mở toàn màn hình"}
-              onClick={fullscreen ? exitFullscreen : enterFullscreen}
+              onClick={() => setDialog("help")}
+              aria-label="Cách chơi"
+              title="Cách chơi"
+              disabled={actionUnavailable}
             >
-              {fullscreen ? <Minimize size={19} /> : <Maximize size={19} />}
+              <BookOpen size={18} />
             </button>
-          )}
-          <Link
-            href="/trang-ca-nhan"
-            className="game-profile"
-            aria-label={`Trang cá nhân của ${profile.name}`}
-            onClick={exitFullscreen}
-          >
-            <span>
-              <Image
-                src={profile.avatarUrl ?? character.portrait}
-                width={33}
-                height={33}
-                unoptimized
-                alt=""
-              />
-            </span>
-            <b>{profile.name}</b>
-          </Link>
+            {canFullscreen && (
+              <button
+                type="button"
+                className="icon-button game-control"
+                aria-label={
+                  fullscreen ? "Thoát toàn màn hình" : "Mở toàn màn hình"
+                }
+                title={fullscreen ? "Thoát toàn màn hình" : "Mở toàn màn hình"}
+                onClick={fullscreen ? exitFullscreen : enterFullscreen}
+              >
+                {fullscreen ? <Minimize size={19} /> : <Maximize size={19} />}
+              </button>
+            )}
+            <Link
+              href="/trang-ca-nhan"
+              className="game-profile"
+              aria-label={`Trang cá nhân của ${profile.name}`}
+              onClick={exitFullscreen}
+            >
+              <span>
+                <Image
+                  src={profile.avatarUrl ?? character.portrait}
+                  width={33}
+                  height={33}
+                  unoptimized
+                  alt=""
+                />
+              </span>
+              <b>{profile.name}</b>
+            </Link>
+          </div>
+          <div className="game-actions">
+            <MatchCenter profile={profile} initialMatches={initialMatches} onLeave={exitFullscreen} />
+            <MusicToggle className="icon-button game-control" />
+          </div>
         </div>
       </header>
 
