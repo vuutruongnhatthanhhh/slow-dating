@@ -2,6 +2,7 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { emptyReaction, type ProfileLetter, type Reactions } from "../app/activity";
 import type { Letter } from "../app/letters";
+import { withImages } from "./letter-images";
 
 type RowPage<T> = PromiseLike<{ data: T[] | null; error: { message: string } | null }>;
 
@@ -41,5 +42,8 @@ export async function profileActivity(supabase: SupabaseClient) {
     ...post,
     ...(feedback.get(post.id) ?? { likes: 0, connections: 0, comments: [] }),
   }));
-  return { posts: profilePosts, letters, caught, reactions };
+  const [postsWithImages, lettersWithImages, caughtWithImages] = await Promise.all([
+    withImages(supabase, profilePosts), withImages(supabase, letters), withImages(supabase, caught),
+  ]);
+  return { posts: postsWithImages, letters: lettersWithImages, caught: caughtWithImages, reactions };
 }

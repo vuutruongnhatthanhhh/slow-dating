@@ -5,6 +5,7 @@ export type Partner = {
   name: string;
   gender: Gender;
   avatarUrl: string | null;
+  matchedAt: string;
   lastMessage: { body: string; mine: boolean } | null;
 };
 
@@ -19,6 +20,12 @@ const day = new Intl.DateTimeFormat("vi-VN", { day: "numeric", month: "numeric",
 export function messageTime(iso: string) {
   const date = new Date(iso);
   return day.format(date) === day.format(new Date()) ? clock.format(date) : `${clock.format(date)} · ${day.format(date)}`;
+}
+
+const date = new Intl.DateTimeFormat("vi-VN", { day: "numeric", month: "numeric", year: "numeric", timeZone: "Asia/Ho_Chi_Minh" });
+
+export function calendarDate(iso: string) {
+  return date.format(new Date(iso));
 }
 
 export function seenMatches(): Set<string> {

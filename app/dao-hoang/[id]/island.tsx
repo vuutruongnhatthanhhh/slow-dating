@@ -18,15 +18,20 @@ const leaveAfter = 6000;
 
 type Side = "me" | "partner";
 
-function Person({ side, name, gender, avatar, bubble }: {
-  side: Side; name: string; gender: Gender; avatar: string; bubble?: string;
+function Person({ side, name, gender, avatar, bubble, href }: {
+  side: Side; name: string; gender: Gender; avatar: string; bubble?: string; href?: string;
 }) {
+  const tag = (
+    <>
+      <Image src={avatar} width={30} height={30} unoptimized alt="" />
+      <span>{name}</span>
+    </>
+  );
   return (
     <figure className={`island-person ${side}`}>
       {bubble && <p className="island-bubble">{bubble}</p>}
       <figcaption className="island-tag">
-        <Image src={avatar} width={30} height={30} unoptimized alt="" />
-        <span>{name}</span>
+        {href ? <Link href={href} title={`Xem hồ sơ của ${name}`}>{tag}</Link> : tag}
       </figcaption>
       <Image className="island-character" src={`/art/character-${gender}.webp`} width={gender === "male" ? 428 : 400} height={816}
         unoptimized preload alt="" />
@@ -55,6 +60,7 @@ export default function Island({ profile, partner, initialMessages }: {
   const bubbleTimers = useRef<Partial<Record<Side, ReturnType<typeof setTimeout>>>>({});
   const myAvatar = profile.avatarUrl ?? characters[profile.gender].portrait;
   const partnerAvatar = partner.avatarUrl ?? characters[partner.gender].portrait;
+  const profileHref = `/dao-hoang/${partner.matchId}/ho-so`;
 
   useEffect(() => {
     latest.current = messages;
@@ -197,17 +203,20 @@ export default function Island({ profile, partner, initialMessages }: {
         <div className="island-stage">
           <IslandArt />
           <Person side="me" name={profile.name} gender={profile.gender} avatar={myAvatar} bubble={bubbles.me} />
-          <Person side="partner" name={partner.name} gender={partner.gender} avatar={partnerAvatar} bubble={bubbles.partner} />
+          <Person side="partner" name={partner.name} gender={partner.gender} avatar={partnerAvatar} bubble={bubbles.partner}
+            href={profileHref} />
         </div>
       </section>
 
       <aside className="island-chat" aria-label={`Trò chuyện với ${partner.name}`}>
         <header className="island-chat-header">
-          <Image src={partnerAvatar} width={44} height={44} unoptimized alt="" />
-          <div>
-            <h2>{partner.name}</h2>
-            <p><HeartHandshake size={14} aria-hidden="true" /> Hai bạn đã cùng muốn kết nối</p>
-          </div>
+          <Link href={profileHref} className="island-partner-link" aria-label={`Xem hồ sơ của ${partner.name}`}>
+            <Image src={partnerAvatar} width={44} height={44} unoptimized alt="" />
+            <div>
+              <h2>{partner.name}</h2>
+              <p><HeartHandshake size={14} aria-hidden="true" /> Xem hồ sơ <ArrowRight size={12} aria-hidden="true" /></p>
+            </div>
+          </Link>
           <button type="button" className="icon-button island-unmatch" onClick={() => setConfirming(true)}
             disabled={ended || unmatching} aria-label={`Hủy kết nối với ${partner.name}`} title="Hủy kết nối">
             <UserRoundX size={18} aria-hidden="true" />

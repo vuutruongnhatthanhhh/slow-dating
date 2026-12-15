@@ -10,7 +10,7 @@ const config: NextConfig = {
     ];
   },
   experimental: {
-    serverActions: { bodySizeLimit: "9mb" },
+    serverActions: { bodySizeLimit: "30mb" },
   },
 };
 

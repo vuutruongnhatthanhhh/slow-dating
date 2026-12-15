@@ -77,7 +77,7 @@ export default function MatchCenter({ profile, initialMatches, onLeave }: {
         {matches.length > 0 && <span className="island-count">{matches.length}</span>}
       </button>
 
-      <dialog ref={listRef} className="paper-dialog" aria-labelledby="islands-title" onClose={() => setListing(false)}
+      <dialog ref={listRef} className="paper-dialog" aria-labelledby="islands-title" onClose={(event) => { if (event.target === event.currentTarget) setListing(false); }}
         onClick={(event) => { if (event.target === event.currentTarget) event.currentTarget.close(); }}>
         {listing && (
           <div className="paper-inner">
@@ -112,7 +112,7 @@ export default function MatchCenter({ profile, initialMatches, onLeave }: {
       </dialog>
 
       <dialog ref={celebrationRef} className="paper-dialog match-dialog" aria-labelledby="match-title"
-        onClose={() => setCelebrating(null)}>
+        onClose={(event) => { if (event.target === event.currentTarget) setCelebrating(null); }}>
         {celebrating && (
           <div className="paper-inner">
             <div className="match-portraits" aria-hidden="true">

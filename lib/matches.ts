@@ -1,8 +1,10 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { isLetterId } from "../app/activity";
+import type { Letter } from "../app/letters";
 import type { ChatMessage, Partner } from "../app/matches";
 import { isGender } from "../app/profile";
+import { withImages } from "./letter-images";
 
 type MatchRow = {
   id: string;
@@ -25,6 +27,7 @@ function partner(row: MatchRow): Partner {
     gender: isGender(row.gender) ? row.gender : "female",
     // The partner's avatar sits in a private bucket, so it is served through the match.
     avatarUrl: file ? `/api/dao-hoang/${row.id}/anh?v=${file}` : null,
+    matchedAt: row.created_at,
     lastMessage: row.last_body === null ? null : { body: row.last_body, mine: Boolean(row.last_mine) },
   };
 }
@@ -57,4 +60,30 @@ export async function readMessages(supabase: SupabaseClient, id: string, since?:
   const { data, error } = await query.order("created_at", { ascending: false }).order("id", { ascending: false }).limit(200);
   if (error) throw new Error("Không thể tải tin nhắn.");
   return (data as MessageRow[]).reverse().map(chatMessage);
+}
+
+type Comment = { id: string; body: string; mine: boolean };
+export type PartnerLetter = Letter & { createdAt: string; likes: number; liked: boolean; comments: Comment[] };
+
+/** The letters the partner has released into the bay, newest first, with their likes and comments. */
+export async function partnerLetters(supabase: SupabaseClient, id: string): Promise<PartnerLetter[]> {
+  if (!isMatchId(id)) return [];
+  const [letters, feedback] = await Promise.all([
+    supabase.rpc("slow_dating_partner_letters", { target: id })
+      .order("created_at", { ascending: false }).order("id").limit(200),
+    supabase.rpc("slow_dating_partner_feedback", { target: id }).limit(200),
+  ]);
+  if (letters.error) throw new Error("Không thể tải tâm sự.");
+  // Letters still show, without counts, if the feedback function is not set up yet.
+  const found = new Map((feedback.error ? [] : feedback.data as { post_id: string; likes: number; comments: Comment[] }[])
+    .map(({ post_id, likes, comments }) => [post_id, { likes, comments }]));
+  const rows = letters.data as { id: string; body: string; created_at: string }[];
+  // The reader's own likes, so the like button starts in the right state.
+  const mine = rows.length ? await supabase.from("slow_dating_reactions").select("post_id, liked")
+    .in("post_id", rows.map(({ id }) => id)).eq("liked", true) : { data: [] };
+  const liked = new Set((mine.data ?? []).map(({ post_id }) => post_id as string));
+  const list = rows.map(({ id, body, created_at }) => ({
+    id, body, createdAt: created_at, liked: liked.has(id), ...(found.get(id) ?? { likes: 0, comments: [] }),
+  }));
+  return withImages(supabase, list);
 }

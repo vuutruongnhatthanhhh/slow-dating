@@ -6,4 +6,8 @@ export const characters = {
   male: { label: "Nam", boat: "/art/boat-male.webp", portrait: "/art/portrait-male.webp" },
 } satisfies Record<Gender, { label: string; boat: string; portrait: string }>;
 
-export type Letter = { id: string; body: string };
+export type LetterImage = { id: string; url: string; width: number; height: number };
+export type Letter = { id: string; body: string; images?: LetterImage[] };
+
+export const maxLetterImages = 5;
+export const letterImageBucket = "slow-dating-letter-images";

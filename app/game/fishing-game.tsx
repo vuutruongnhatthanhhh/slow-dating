@@ -5,6 +5,7 @@ import {
   BookOpen,
   Fish,
   Heart,
+  ImagePlus,
   Mail,
   Maximize,
   Minimize,
@@ -18,7 +19,9 @@ import Link from "next/link";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { catchLetter, saveSentLetter } from "../activity-actions";
 import Brand from "../brand";
-import { characters, type Letter } from "../letters";
+import LetterImages from "../letter-images";
+import { characters, maxLetterImages, type Letter } from "../letters";
+import { shrinkImage } from "../shrink-image";
 import { MusicToggle, useSoundEnabled } from "../music";
 import { enterFullscreen, type Profile } from "../profile";
 import FishingScene, { bottleSpots, castHold, castSplash, castWhip, releaseSplash, type SceneMotion } from "./fishing-scene";
@@ -59,6 +62,8 @@ export default function FishingGame({ profile, initialBottleCount, initialReleas
   );
   const [draft, setDraft] = useState("");
   const [draftError, setDraftError] = useState("");
+  const [photos, setPhotos] = useState<{ id: string; file: File; preview: string }[]>([]);
+  const previews = useRef<string[]>([]);
   const [releasedCount, setReleasedCount] = useState(initialReleasedCount);
   const [bottleCount, setBottleCount] = useState(initialBottleCount);
   const [fishingError, setFishingError] = useState("");
@@ -90,6 +95,7 @@ export default function FishingGame({ profile, initialBottleCount, initialReleas
       document.removeEventListener("fullscreenchange", syncFullscreen);
       if (timer.current !== null) clearTimeout(timer.current);
       sound.close();
+      previews.current.forEach((url) => URL.revokeObjectURL(url));
     };
   }, [sound]);
 
@@ -140,6 +146,25 @@ export default function FishingGame({ profile, initialBottleCount, initialReleas
     setDialog(letter ?? "empty");
   }
 
+  function addPhotos(files: FileList | null) {
+    const chosen = [...(files ?? [])].filter(({ type }) => type.startsWith("image/") || type === "");
+    const room = maxLetterImages - photos.length;
+    if (chosen.length > room) setDraftError(`Mỗi tâm sự có tối đa ${maxLetterImages} ảnh.`);
+    else setDraftError("");
+    const added = chosen.slice(0, room).map((file) => {
+      const preview = URL.createObjectURL(file);
+      previews.current.push(preview);
+      return { id: preview, file, preview };
+    });
+    setPhotos((old) => [...old, ...added]);
+  }
+
+  function removePhoto(id: string) {
+    URL.revokeObjectURL(id);
+    previews.current = previews.current.filter((url) => url !== id);
+    setPhotos((old) => old.filter((photo) => photo.id !== id));
+  }
+
   async function sendLetter(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy.current || timer.current !== null) return;
@@ -156,7 +181,12 @@ export default function FishingGame({ profile, initialBottleCount, initialReleas
     setFishingError("");
     let total: number | null;
     try {
-      const result = await saveSentLetter(letter);
+      const form = new FormData();
+      form.set("body", letter);
+      for (const blob of await Promise.all(photos.map(({ file }) => shrinkImage(file)))) {
+        form.append("images", blob, "photo.jpg");
+      }
+      const result = await saveSentLetter(form);
       if (!mounted.current) return;
       if (result.error) {
         setDraftError(result.error);
@@ -181,6 +211,7 @@ export default function FishingGame({ profile, initialBottleCount, initialReleas
       sound.release({ sealAt: duration * .5, throwAt: duration * throwAt, splashAt: duration * releaseSplash });
     }
     setDraft("");
+    photos.forEach(({ id }) => removePhoto(id));
     setSent(false);
     dialogRef.current?.close();
     timer.current = setTimeout(() => {
@@ -332,12 +363,22 @@ export default function FishingGame({ profile, initialBottleCount, initialReleas
         ref={dialogRef}
         className="paper-dialog"
         aria-labelledby="dialog-title"
-        onClose={() => {
+        onClose={(event) => {
+          if (event.target !== event.currentTarget) return;
           if (reading || dialog === "empty") fishButton.current?.focus({ preventScroll: true });
           setDialog(null);
         }}
         onClick={(event) => {
           if (event.target === event.currentTarget) event.currentTarget.close();
+        }}
+        // Escape leaves an open letter or an unfinished draft alone; the photo viewer inside still closes with it.
+        // Blocking the key itself, not only the cancel event, also stops Chrome closing on a second press.
+        onKeyDown={(event) => {
+          const insideViewer = event.target instanceof Element && event.target.closest(".photo-viewer");
+          if (event.key === "Escape" && (reading || dialog === "compose") && !insideViewer) event.preventDefault();
+        }}
+        onCancel={(event) => {
+          if (event.target === event.currentTarget && (reading || dialog === "compose")) event.preventDefault();
         }}
       >
         {dialog && (
@@ -376,6 +417,27 @@ export default function FishingGame({ profile, initialBottleCount, initialReleas
                     }}
                     disabled={sending}
                   />
+                  <div className="compose-photos">
+                    {photos.map((photo, position) => (
+                      <figure key={photo.id}>
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img src={photo.preview} alt={`Ảnh ${position + 1}`} />
+                        <button type="button" onClick={() => removePhoto(photo.id)} disabled={sending}
+                          aria-label={`Bỏ ảnh ${position + 1}`}>
+                          <X size={14} />
+                        </button>
+                      </figure>
+                    ))}
+                    {photos.length < maxLetterImages && (
+                      <label className="compose-photo-add">
+                        <ImagePlus size={20} aria-hidden="true" />
+                        <span>Thêm ảnh</span>
+                        <small>{photos.length}/{maxLetterImages}</small>
+                        <input className="visually-hidden" type="file" accept="image/*" multiple disabled={sending}
+                          onChange={(event) => { addPhotos(event.target.files); event.target.value = ""; }} />
+                      </label>
+                    )}
+                  </div>
                   <p className="compose-details" id="letter-storage">
                     Người khác có thể câu được thư này. Tên của bạn được giữ kín.
                   </p>
@@ -411,6 +473,7 @@ export default function FishingGame({ profile, initialBottleCount, initialReleas
                 </div>
                 <h2 id="dialog-title">Tâm sự ẩn danh</h2>
                 <blockquote>{reading.body}</blockquote>
+                <LetterImages images={reading.images} />
                 <p className="letter-signature">
                   <Heart size={14} aria-hidden="true" /> Một người xa lạ
                 </p>
