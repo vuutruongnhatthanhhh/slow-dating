@@ -4,10 +4,11 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { revalidatePath } from "next/cache";
 import { authenticatedClient } from "../lib/account";
 import { readRows } from "../lib/activity";
-import { processLetterImages, storeLetterImages, withImages, type ProcessedImage } from "../lib/letter-images";
+import { processLetterImages, storeLetterImages, withMedia, type ProcessedImage } from "../lib/letter-images";
+import { processLetterVoice, storeLetterVoice, type ProcessedVoice } from "../lib/letter-voice";
 import { adminSupabase } from "../lib/supabase/server";
 import { isLetterId, type LetterComment } from "./activity";
-import { letterImageBucket, type Letter } from "./letters";
+import { letterImageBucket, letterVoiceBucket, type Letter } from "./letters";
 
 async function postMatch(supabase: SupabaseClient, post: string) {
   const { data } = await supabase.rpc("slow_dating_post_match", { target: post }).maybeSingle<{ id: string }>();
@@ -22,7 +23,7 @@ export async function catchLetter() {
   if (!auth) return { error: needsLogin };
   const { data, error } = await auth.supabase.rpc("slow_dating_catch_letter").maybeSingle<Letter & { bottle_count: number }>();
   if (error) return { error: "Chưa câu được thư. Bạn thử lại nhé." };
-  const [letter = null] = data ? await withImages(auth.supabase, [{ id: data.id, body: data.body }]) : [];
+  const [letter = null] = data ? await withMedia(auth.supabase, [{ id: data.id, body: data.body }]) : [];
   return { letter, remaining: data ? data.bottle_count - 1 : 0 };
 }
 
@@ -32,21 +33,42 @@ export async function saveSentLetter(form: FormData) {
   const body = form.get("body");
   if (typeof body !== "string" || !body.trim()) return { error: "Bạn viết vài dòng trước khi gửi nhé." };
   const files = form.getAll("images").filter((file): file is File => file instanceof File && file.size > 0);
+  const recording = form.get("voice");
+  const hasVoice = recording instanceof File && recording.size > 0;
 
-  // Photos are checked and converted before the letter is saved, so a bad photo never leaves a half-sent letter.
-  const admin = files.length ? adminSupabase() : null;
+  // Photos and the recording are checked before the letter is saved, so a bad file never leaves a half-sent letter.
+  const admin = files.length || hasVoice ? adminSupabase() : null;
   let images: ProcessedImage[] = [];
+  let voice: ProcessedVoice | null = null;
+  if (files.length || hasVoice) {
+    if (!admin) return { error: "Tính năng gửi ảnh và giọng nói đang chờ cấu hình Supabase Storage." };
+  }
   if (files.length) {
-    if (!admin) return { error: "Tính năng gửi ảnh đang chờ cấu hình Supabase Storage." };
     const processed = await processLetterImages(files);
     if ("error" in processed) return { error: processed.error };
     images = processed.images;
+  }
+  if (hasVoice) {
+    const processed = await processLetterVoice(recording, form.get("voiceDuration"));
+    if ("error" in processed) return { error: processed.error };
+    voice = processed;
   }
 
   const { data: post, error } = await auth.supabase.from("slow_dating_posts").insert({ body: body.trim(), published: true })
     .select("id").single<{ id: string }>();
   if (error || !post) return { error: "Chưa gửi được lá thư. Bạn thử lại nhé." };
-  if (admin && images.length && !(await storeLetterImages(admin, post.id, images))) {
+  if (admin && voice) {
+    const voicePath = await storeLetterVoice(admin, post.id, voice);
+    if (!voicePath) {
+      await admin.from("slow_dating_posts").delete().eq("id", post.id);
+      return { error: "Chưa tải được bản ghi giọng nói. Bạn thử gửi lại nhé." };
+    }
+    if (images.length && !(await storeLetterImages(admin, post.id, images))) {
+      await admin.storage.from(letterVoiceBucket).remove([voicePath]);
+      await admin.from("slow_dating_posts").delete().eq("id", post.id);
+      return { error: "Chưa tải được ảnh lên. Bạn thử gửi lại nhé." };
+    }
+  } else if (admin && images.length && !(await storeLetterImages(admin, post.id, images))) {
     await admin.from("slow_dating_posts").delete().eq("id", post.id);
     return { error: "Chưa tải được ảnh lên. Bạn thử gửi lại nhé." };
   }
@@ -73,11 +95,17 @@ export async function deleteOwnLetter(id: string): Promise<{ error?: string }> {
   const auth = await authenticatedClient();
   if (!auth) return { error: needsLogin };
   if (!isLetterId(id)) return { error: unavailable };
+  // The recording's row goes with the letter, so its path is looked up first.
+  const { data: voiceFile } = await auth.supabase.rpc("slow_dating_voice_file", { target: id }).maybeSingle<{ path: string }>();
   const { data, error } = await auth.supabase.rpc("slow_dating_delete_post", { target: id });
   if (error) return { error: "Chưa xóa được tâm sự. Bạn thử lại nhé." };
   if (!Array.isArray(data)) return { error: "Không tìm thấy tâm sự này." };
-  // The photo rows are gone with the letter. Files that fail to delete can no longer be reached.
-  if (data.length) await adminSupabase()?.storage.from(letterImageBucket).remove(data).catch(() => null);
+  // The photo and voice rows are gone with the letter. Files that fail to delete can no longer be reached.
+  const admin = adminSupabase();
+  await Promise.all([
+    data.length ? admin?.storage.from(letterImageBucket).remove(data).catch(() => null) : null,
+    voiceFile ? admin?.storage.from(letterVoiceBucket).remove([voiceFile.path]).catch(() => null) : null,
+  ]);
   revalidatePath("/trang-ca-nhan");
   revalidatePath("/game");
   return {};

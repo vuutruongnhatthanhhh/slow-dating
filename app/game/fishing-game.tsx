@@ -20,6 +20,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { catchLetter, saveSentLetter } from "../activity-actions";
 import Brand from "../brand";
 import LetterImages from "../letter-images";
+import LetterVoice from "../letter-voice";
 import { characters, maxLetterImages, type Letter } from "../letters";
 import { shrinkImage } from "../shrink-image";
 import { MusicToggle, useSoundEnabled } from "../music";
@@ -29,6 +30,7 @@ import { throwAt } from "./bottle-release";
 import { createFishingSound } from "./fishing-sound";
 import LetterFeedback from "./letter-feedback";
 import MatchCenter from "./match-center";
+import VoiceRecorder, { type RecordedVoice } from "./voice-recorder";
 import type { Partner } from "../matches";
 
 const castDuration = 1900;
@@ -64,6 +66,10 @@ export default function FishingGame({ profile, initialBottleCount, initialReleas
   const [draftError, setDraftError] = useState("");
   const [photos, setPhotos] = useState<{ id: string; file: File; preview: string }[]>([]);
   const previews = useRef<string[]>([]);
+  const [voice, setVoice] = useState<RecordedVoice | null>(null);
+  const [recording, setRecording] = useState(false);
+  const voiceUrl = useRef<string | null>(null);
+  voiceUrl.current = voice?.url ?? null;
   const [releasedCount, setReleasedCount] = useState(initialReleasedCount);
   const [bottleCount, setBottleCount] = useState(initialBottleCount);
   const [fishingError, setFishingError] = useState("");
@@ -96,6 +102,7 @@ export default function FishingGame({ profile, initialBottleCount, initialReleas
       if (timer.current !== null) clearTimeout(timer.current);
       sound.close();
       previews.current.forEach((url) => URL.revokeObjectURL(url));
+      if (voiceUrl.current) URL.revokeObjectURL(voiceUrl.current);
     };
   }, [sound]);
 
@@ -174,6 +181,10 @@ export default function FishingGame({ profile, initialBottleCount, initialReleas
       draftField.current?.focus();
       return;
     }
+    if (recording) {
+      setDraftError("Bạn dừng thu âm trước khi gửi nhé.");
+      return;
+    }
 
     busy.current = true;
     setSending(true);
@@ -185,6 +196,10 @@ export default function FishingGame({ profile, initialBottleCount, initialReleas
       form.set("body", letter);
       for (const blob of await Promise.all(photos.map(({ file }) => shrinkImage(file)))) {
         form.append("images", blob, "photo.jpg");
+      }
+      if (voice) {
+        form.set("voice", voice.blob, "voice");
+        form.set("voiceDuration", String(Math.round(voice.durationMs)));
       }
       const result = await saveSentLetter(form);
       if (!mounted.current) return;
@@ -212,6 +227,8 @@ export default function FishingGame({ profile, initialBottleCount, initialReleas
     }
     setDraft("");
     photos.forEach(({ id }) => removePhoto(id));
+    if (voice) URL.revokeObjectURL(voice.url);
+    setVoice(null);
     setSent(false);
     dialogRef.current?.close();
     timer.current = setTimeout(() => {
@@ -438,6 +455,7 @@ export default function FishingGame({ profile, initialBottleCount, initialReleas
                       </label>
                     )}
                   </div>
+                  <VoiceRecorder voice={voice} onChange={setVoice} onRecordingChange={(on) => { setRecording(on); if (!on) setDraftError(""); }} disabled={sending} />
                   <p className="compose-details" id="letter-storage">
                     Người khác có thể câu được thư này. Tên của bạn được giữ kín.
                   </p>
@@ -473,6 +491,7 @@ export default function FishingGame({ profile, initialBottleCount, initialReleas
                 </div>
                 <h2 id="dialog-title">Tâm sự ẩn danh</h2>
                 <blockquote>{reading.body}</blockquote>
+                <LetterVoice voice={reading.voice} />
                 <LetterImages images={reading.images} />
                 <p className="letter-signature">
                   <Heart size={14} aria-hidden="true" /> Một người xa lạ

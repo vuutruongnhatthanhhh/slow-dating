@@ -1,7 +1,7 @@
 # Cấu hình Supabase cho Slow Dating
 
 1. Sao chép `.env.example` thành `.env.local`. Điền URL dự án, publishable key, secret key phía máy chủ và địa chỉ gốc của ứng dụng. Ứng dụng cũng chấp nhận biến `NEXT_PUBLIC_SUPABASE_ANON_KEY` và `SUPABASE_SERVICE_ROLE_KEY` cho khóa cũ. Máy chủ dùng secret key để tạo token email và xử lý ảnh đại diện.
-2. Chạy lần lượt [0001_accounts.sql](migrations/0001_accounts.sql), [0002_auth_mail_limits.sql](migrations/0002_auth_mail_limits.sql), [0003_real_letters.sql](migrations/0003_real_letters.sql), [0004_remove_sample_activity.sql](migrations/0004_remove_sample_activity.sql), [0005_caught_letters.sql](migrations/0005_caught_letters.sql), [0006_matches.sql](migrations/0006_matches.sql), [0007_unmatch.sql](migrations/0007_unmatch.sql), [0008_letter_images.sql](migrations/0008_letter_images.sql), [0009_delete_posts.sql](migrations/0009_delete_posts.sql), [0010_partner_profile.sql](migrations/0010_partner_profile.sql) và [0011_partner_feedback.sql](migrations/0011_partner_feedback.sql) qua Supabase SQL Editor hoặc migration CLI. Với dự án đã có Supabase, tiếp tục từ file đầu tiên chưa chạy.
+2. Chạy lần lượt [0001_accounts.sql](migrations/0001_accounts.sql), [0002_auth_mail_limits.sql](migrations/0002_auth_mail_limits.sql), [0003_real_letters.sql](migrations/0003_real_letters.sql), [0004_remove_sample_activity.sql](migrations/0004_remove_sample_activity.sql), [0005_caught_letters.sql](migrations/0005_caught_letters.sql), [0006_matches.sql](migrations/0006_matches.sql), [0007_unmatch.sql](migrations/0007_unmatch.sql), [0008_letter_images.sql](migrations/0008_letter_images.sql), [0009_delete_posts.sql](migrations/0009_delete_posts.sql), [0010_partner_profile.sql](migrations/0010_partner_profile.sql), [0011_partner_feedback.sql](migrations/0011_partner_feedback.sql), [0012_letter_voices.sql](migrations/0012_letter_voices.sql) và [0013_message_images.sql](migrations/0013_message_images.sql) qua Supabase SQL Editor hoặc migration CLI. Với dự án đã có Supabase, tiếp tục từ file đầu tiên chưa chạy.
 3. Trong Supabase Authentication, bật provider Email và **Confirm email**. Đặt **Site URL** bằng địa chỉ trong `NEXT_PUBLIC_SITE_URL`, rồi thêm địa chỉ đầy đủ `<SITE_URL>/auth/verify` vào **Redirect URLs**. Khi chạy local, dùng cùng một hostname, chẳng hạn `http://localhost:3000`, cho cả cấu hình và trình duyệt.
 
 ## Gửi email qua SMTP trong `.env.local`
@@ -31,6 +31,10 @@ Migration 0009 cho phép tác giả xóa tâm sự trong **Trang cá nhân → �
 Migration 0010 thêm trang hồ sơ của người đã match. Trên đảo hoang, bấm tên hoặc ảnh của người kia để xem các tâm sự họ đã thả vào vịnh, kèm ảnh. Thư riêng tư không hiện. Khi hủy kết nối, cả hai không mở được trang này nữa.
 
 Migration 0011 hiện số lượt thích và bình luận dưới từng tâm sự trên trang hồ sơ đó. Người xem có thể thích và bình luận ngay trên trang. Người bình luận vẫn ẩn danh; bình luận của chính người xem được ghi là **Bạn**.
+
+Migration 0012 cho phép thu giọng nói trực tiếp khi viết tâm sự, mỗi thư một bản ghi tối đa 1 phút. Bản ghi được lưu vào bucket riêng tư `slow-dating-letter-voices` bằng secret key. Ai xem được ảnh của thư thì nghe được giọng nói. Khi xóa thư, file ghi âm cũng bị xóa. Trình duyệt cần quyền dùng micro, và trang phải chạy trên HTTPS hoặc `localhost`.
+
+Migration 0013 cho phép gửi ảnh khi nhắn tin trên đảo hoang, mỗi tin một ảnh, có thể kèm chữ. Máy chủ chuyển ảnh sang WebP và lưu vào bucket riêng tư `slow-dating-message-images`. Chỉ hai người trong cặp match xem được. Khi hủy kết nối, ảnh bị xóa cùng tin nhắn.
 
 Dùng hai tài khoản có lựa chọn quan tâm phù hợp để thử gửi và câu thư. Người gửi xem phản hồi dưới bài của mình trong mục **Đã viết**.
 

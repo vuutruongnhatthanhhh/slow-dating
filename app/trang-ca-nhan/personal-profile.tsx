@@ -10,6 +10,7 @@ import { logout } from "../auth/actions";
 import Brand from "../brand";
 import LetterFeedback from "../game/letter-feedback";
 import LetterImages from "../letter-images";
+import LetterVoice from "../letter-voice";
 import { characters, type Letter } from "../letters";
 import { MusicToggle } from "../music";
 import { type Profile } from "../profile";
@@ -30,6 +31,7 @@ function ActivityLetter({ letter, comments, connection }: { letter: Letter; comm
       <details className="activity-letter">
         <summary><strong>{letter.body.replace(/\s+/g, " ").trim()}</strong></summary>
         <p>{letter.body}</p>
+        <LetterVoice voice={letter.voice} />
         <LetterImages images={letter.images} />
         <small>Một người xa lạ</small>
       </details>
@@ -51,6 +53,7 @@ function CaughtLetter({ letter }: { letter: Letter }) {
       <details className="activity-letter" onToggle={(event) => { if (event.currentTarget.open) setOpened(true); }}>
         <summary><strong>{letter.body.replace(/\s+/g, " ").trim()}</strong></summary>
         <p>{letter.body}</p>
+        <LetterVoice voice={letter.voice} />
         <LetterImages images={letter.images} />
         <small>Một người xa lạ</small>
         {opened && <LetterFeedback id={letter.id} />}
@@ -132,6 +135,7 @@ function OwnLetter({ post }: { post: ProfileLetter }) {
         <DeleteLetter post={post} onDeleted={() => setDeleted(true)} />
       </div>
       <p>{post.body}</p>
+      <LetterVoice voice={post.voice} />
       <LetterImages images={post.images} />
       {post.published ? (
         <>

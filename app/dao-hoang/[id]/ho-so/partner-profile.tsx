@@ -3,6 +3,7 @@ import Image from "next/image";
 import Link from "next/link";
 import Brand from "../../../brand";
 import LetterImages from "../../../letter-images";
+import LetterVoice from "../../../letter-voice";
 import { characters } from "../../../letters";
 import { calendarDate, type Partner } from "../../../matches";
 import { MusicToggle } from "../../../music";
@@ -56,6 +57,7 @@ export default function PartnerProfile({ partner, letters }: {
                   <article key={letter.id} className="activity-card profile-post">
                     <time className="activity-topic" dateTime={letter.createdAt}>{calendarDate(letter.createdAt)}</time>
                     <p>{letter.body}</p>
+                    <LetterVoice voice={letter.voice} />
                     <LetterImages images={letter.images} />
                     <PartnerFeedback letter={letter} />
                   </article>

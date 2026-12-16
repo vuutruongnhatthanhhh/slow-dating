@@ -4,7 +4,7 @@ import { isLetterId } from "../app/activity";
 import type { Letter } from "../app/letters";
 import type { ChatMessage, Partner } from "../app/matches";
 import { isGender } from "../app/profile";
-import { withImages } from "./letter-images";
+import { withMedia } from "./letter-images";
 
 type MatchRow = {
   id: string;
@@ -15,7 +15,9 @@ type MatchRow = {
   last_body: string | null;
   last_mine: boolean | null;
 };
-type MessageRow = { id: string; body: string; mine: boolean; created_at: string };
+type MessageRow = {
+  id: string; body: string; mine: boolean; created_at: string; image_width?: number | null; image_height?: number | null;
+};
 
 export const isMatchId = isLetterId;
 
@@ -28,12 +30,17 @@ function partner(row: MatchRow): Partner {
     // The partner's avatar sits in a private bucket, so it is served through the match.
     avatarUrl: file ? `/api/dao-hoang/${row.id}/anh?v=${file}` : null,
     matchedAt: row.created_at,
-    lastMessage: row.last_body === null ? null : { body: row.last_body, mine: Boolean(row.last_mine) },
+    // A photo sent without text has an empty body.
+    lastMessage: row.last_body === null ? null : { body: row.last_body || "Đã gửi một ảnh", mine: Boolean(row.last_mine) },
   };
 }
 
-export function chatMessage(row: MessageRow): ChatMessage {
-  return { id: row.id, body: row.body, mine: row.mine, createdAt: row.created_at };
+export function chatMessage(row: MessageRow, matchId: string): ChatMessage {
+  const message: ChatMessage = { id: row.id, body: row.body, mine: row.mine, createdAt: row.created_at };
+  if (row.image_width && row.image_height) {
+    message.image = { id: row.id, url: `/api/dao-hoang/${matchId}/anh-tin/${row.id}`, width: row.image_width, height: row.image_height };
+  }
+  return message;
 }
 
 export async function listMatches(supabase: SupabaseClient) {
@@ -52,14 +59,14 @@ export async function findMatch(supabase: SupabaseClient, id: string) {
 
 /** The latest messages, or those after `since`, oldest first. */
 export async function readMessages(supabase: SupabaseClient, id: string, since?: string) {
-  let query = supabase.rpc("slow_dating_match_messages", { target: id });
+  let query = supabase.rpc("slow_dating_chat", { target: id });
   if (since) {
     // Look a little further back so a message saved during the previous read is not skipped.
     query = query.gt("created_at", new Date(Date.parse(since) - 5000).toISOString());
   }
   const { data, error } = await query.order("created_at", { ascending: false }).order("id", { ascending: false }).limit(200);
   if (error) throw new Error("Không thể tải tin nhắn.");
-  return (data as MessageRow[]).reverse().map(chatMessage);
+  return (data as MessageRow[]).reverse().map((row) => chatMessage(row, id));
 }
 
 type Comment = { id: string; body: string; mine: boolean };
@@ -85,5 +92,5 @@ export async function partnerLetters(supabase: SupabaseClient, id: string): Prom
   const list = rows.map(({ id, body, created_at }) => ({
     id, body, createdAt: created_at, liked: liked.has(id), ...(found.get(id) ?? { likes: 0, comments: [] }),
   }));
-  return withImages(supabase, list);
+  return withMedia(supabase, list);
 }

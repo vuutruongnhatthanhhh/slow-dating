@@ -1,4 +1,4 @@
-import type { Gender } from "./letters";
+import type { Gender, LetterImage } from "./letters";
 
 export type Partner = {
   matchId: string;
@@ -9,7 +9,9 @@ export type Partner = {
   lastMessage: { body: string; mine: boolean } | null;
 };
 
-export type ChatMessage = { id: string; body: string; mine: boolean; createdAt: string };
+export type ChatMessage = { id: string; body: string; mine: boolean; createdAt: string; image?: LetterImage };
+
+export const messageImageBucket = "slow-dating-message-images";
 
 export const messageMaxLength = 1000;
 

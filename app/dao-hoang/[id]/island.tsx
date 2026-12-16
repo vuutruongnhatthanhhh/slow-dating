@@ -1,12 +1,14 @@
 "use client";
 
-import { ArrowLeft, ArrowRight, HeartCrack, HeartHandshake, Send, UserRoundX } from "lucide-react";
+import { ArrowLeft, ArrowRight, HeartCrack, HeartHandshake, ImagePlus, Send, UserRoundX, X } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import Brand from "../../brand";
+import { PhotoViewer } from "../../letter-images";
 import { characters, type Gender } from "../../letters";
+import { shrinkImage } from "../../shrink-image";
 import { markMatchesSeen, messageMaxLength, messageTime, type ChatMessage, type Partner } from "../../matches";
 import { MusicToggle } from "../../music";
 import type { Profile } from "../../profile";
@@ -15,6 +17,22 @@ import IslandArt from "./island-art";
 const pollEvery = 3000;
 const bubbleFor = 7000;
 const leaveAfter = 6000;
+const photoSaid = "Đã gửi một ảnh";
+
+type Photo = { file: File; url: string; width: number; height: number };
+
+async function readPhoto(file: File): Promise<Photo | null> {
+  const url = URL.createObjectURL(file);
+  const image = new window.Image();
+  image.src = url;
+  try {
+    await image.decode();
+    return { file, url, width: image.naturalWidth, height: image.naturalHeight };
+  } catch {
+    URL.revokeObjectURL(url);
+    return null;
+  }
+}
 
 type Side = "me" | "partner";
 
@@ -44,6 +62,10 @@ export default function Island({ profile, partner, initialMessages }: {
 }) {
   const [messages, setMessages] = useState(initialMessages);
   const [draft, setDraft] = useState("");
+  const [photo, setPhoto] = useState<Photo | null>(null);
+  const [viewing, setViewing] = useState<number | null>(null);
+  // Local previews of photos being sent, freed when the island closes.
+  const localUrls = useRef<string[]>([]);
   const [error, setError] = useState("");
   const router = useRouter();
   const [confirming, setConfirming] = useState(false);
@@ -60,6 +82,7 @@ export default function Island({ profile, partner, initialMessages }: {
   const bubbleTimers = useRef<Partial<Record<Side, ReturnType<typeof setTimeout>>>>({});
   const myAvatar = profile.avatarUrl ?? characters[profile.gender].portrait;
   const partnerAvatar = partner.avatarUrl ?? characters[partner.gender].portrait;
+  const photos = messages.flatMap(({ id, image }) => image && !id.startsWith("pending-") ? [image] : []);
   const profileHref = `/dao-hoang/${partner.matchId}/ho-so`;
 
   useEffect(() => {
@@ -99,6 +122,24 @@ export default function Island({ profile, partner, initialMessages }: {
     bubbleTimers.current[side] = setTimeout(() => setBubbles((old) => ({ ...old, [side]: undefined })), bubbleFor);
   }
 
+  useEffect(() => () => localUrls.current.forEach((url) => URL.revokeObjectURL(url)), []);
+
+  async function pickPhoto(file: File | undefined) {
+    if (!file) return;
+    if (!file.type.startsWith("image/") && file.type !== "") {
+      setError("Bạn chọn một tấm ảnh nhé.");
+      return;
+    }
+    const picked = await readPhoto(file);
+    if (!picked) {
+      setError("Ảnh này chưa đọc được. Bạn chọn ảnh JPG, PNG hoặc WebP khác nhé.");
+      return;
+    }
+    localUrls.current.push(picked.url);
+    setError("");
+    setPhoto(picked);
+  }
+
   useEffect(() => {
     markMatchesSeen([partner.matchId]);
     const timers = bubbleTimers.current;
@@ -125,7 +166,7 @@ export default function Island({ profile, partner, initialMessages }: {
         if (!fresh.length) return;
         setMessages((old) => [...old, ...fresh.filter(({ id }) => !old.some((item) => item.id === id))]);
         const heard = fresh.filter(({ mine }) => !mine).at(-1);
-        if (heard) say("partner", heard.body);
+        if (heard) say("partner", heard.body || photoSaid);
       } catch {
         // The next poll tries again.
       } finally {
@@ -146,23 +187,31 @@ export default function Island({ profile, partner, initialMessages }: {
   async function send(event?: FormEvent) {
     event?.preventDefault();
     const body = draft.trim();
-    if (!body || ended || unmatching) return;
+    const sending = photo;
+    if ((!body && !sending) || ended || unmatching) return;
     if (body.length > messageMaxLength) {
       setError(`Tin nhắn tối đa ${messageMaxLength} ký tự.`);
       return;
     }
     const pending: ChatMessage = { id: `pending-${crypto.randomUUID()}`, body, mine: true, createdAt: new Date().toISOString() };
+    if (sending) pending.image = { id: pending.id, url: sending.url, width: sending.width, height: sending.height };
     stuckToBottom.current = true;
     setMessages((old) => [...old, pending]);
     setDraft("");
+    setPhoto(null);
     setError("");
-    say("me", body);
+    say("me", body || photoSaid);
     try {
-      const response = await fetch(`/api/dao-hoang/${partner.matchId}/tin-nhan`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ body }),
-      });
+      let request: RequestInit;
+      if (sending) {
+        const form = new FormData();
+        form.set("body", body);
+        form.set("image", await shrinkImage(sending.file), "photo.jpg");
+        request = { method: "POST", body: form };
+      } else {
+        request = { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ body }) };
+      }
+      const response = await fetch(`/api/dao-hoang/${partner.matchId}/tin-nhan`, request);
       const result: { message?: ChatMessage; error?: string } = await response.json().catch(() => ({}));
       if (response.status === 410) {
         setMessages((old) => old.filter(({ id }) => id !== pending.id));
@@ -177,6 +226,7 @@ export default function Island({ profile, partner, initialMessages }: {
     } catch (problem) {
       setMessages((old) => old.filter(({ id }) => id !== pending.id));
       setDraft((current) => current || body);
+      if (sending) setPhoto((current) => current ?? sending);
       setError(problem instanceof Error && problem.message ? problem.message : "Chưa gửi được tin nhắn. Bạn thử lại nhé.");
     }
   }
@@ -232,7 +282,19 @@ export default function Island({ profile, partner, initialMessages }: {
           )}
           {messages.map((message) => (
             <li key={message.id} className={message.mine ? "mine" : undefined} data-pending={message.id.startsWith("pending-") || undefined}>
-              <p>{message.body}</p>
+              {message.image && (
+                <button type="button" className="island-photo" disabled={message.id.startsWith("pending-")}
+                  onClick={() => setViewing(photos.findIndex(({ id }) => id === message.image?.id))} aria-label="Xem ảnh">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={message.image.url} width={message.image.width} height={message.image.height} alt=""
+                    onLoad={() => {
+                      // A photo that loads late would otherwise push the newest message out of view.
+                      const element = list.current;
+                      if (element && stuckToBottom.current) element.scrollTop = element.scrollHeight;
+                    }} />
+                </button>
+              )}
+              {message.body && <p>{message.body}</p>}
               <time dateTime={message.createdAt}>
                 {message.id.startsWith("pending-") ? "Đang gửi…" : messageTime(message.createdAt)}
               </time>
@@ -241,14 +303,36 @@ export default function Island({ profile, partner, initialMessages }: {
         </ol>
         <form className="island-compose" onSubmit={send}>
           {error && <p className="form-error" role="alert">{error}</p>}
+          {photo && (
+            <figure className="island-compose-photo">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={photo.url} alt="Ảnh sắp gửi" />
+              <button type="button" onClick={() => setPhoto(null)} aria-label="Bỏ ảnh"><X size={14} /></button>
+            </figure>
+          )}
+          <label className="island-attach" title="Gửi ảnh" aria-disabled={ended || unmatching || undefined}>
+            <ImagePlus size={19} aria-hidden="true" />
+            <span className="visually-hidden">Chọn ảnh để gửi</span>
+            <input className="visually-hidden" type="file" accept="image/*" disabled={ended || unmatching}
+              onChange={(event) => { void pickPhoto(event.target.files?.[0]); event.target.value = ""; }} />
+          </label>
           <label htmlFor="island-draft" className="visually-hidden">Tin nhắn cho {partner.name}</label>
           <textarea id="island-draft" rows={2} value={draft} maxLength={messageMaxLength} placeholder={`Nhắn cho ${partner.name}…`}
-            onChange={(event) => setDraft(event.target.value)} onKeyDown={sendOnEnter} disabled={ended || unmatching} />
-          <button type="submit" className="button button-green" disabled={!draft.trim() || ended || unmatching} aria-label="Gửi tin nhắn">
+            onChange={(event) => setDraft(event.target.value)} onKeyDown={sendOnEnter} disabled={ended || unmatching}
+            onPaste={(event) => {
+              const pasted = [...event.clipboardData.files].find(({ type }) => type.startsWith("image/"));
+              if (pasted) {
+                event.preventDefault();
+                void pickPhoto(pasted);
+              }
+            }} />
+          <button type="submit" className="button button-green" disabled={(!draft.trim() && !photo) || ended || unmatching}
+            aria-label="Gửi tin nhắn">
             <Send size={17} aria-hidden="true" />
           </button>
         </form>
       </aside>
+      {viewing !== null && viewing >= 0 && <PhotoViewer images={photos} start={viewing} onClose={() => setViewing(null)} />}
 
       <dialog ref={confirmRef} className="paper-dialog" aria-labelledby="unmatch-title"
         onClose={() => { setConfirming(false); setUnmatchError(""); }}

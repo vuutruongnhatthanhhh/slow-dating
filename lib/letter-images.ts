@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import sharp from "sharp";
 import { letterImageBucket, maxLetterImages, type Letter, type LetterImage } from "../app/letters";
+import { findVoices } from "./letter-voice";
 
 const maxUploadBytes = 12 * 1024 * 1024;
 const formats = ["jpeg", "png", "webp", "gif", "avif", "heif", "tiff"];
@@ -47,21 +48,31 @@ export async function storeLetterImages(admin: SupabaseClient, postId: string, i
   return false;
 }
 
-/** Adds the photos each letter has, for the letters this person may see. */
-export async function withImages<T extends Letter>(supabase: SupabaseClient, letters: T[]): Promise<T[]> {
+/** Adds the photos and the voice recording each letter has, for the letters this person may see. */
+export async function withMedia<T extends Letter>(supabase: SupabaseClient, letters: T[]): Promise<T[]> {
   const ids = [...new Set(letters.map(({ id }) => id))];
   if (!ids.length) return letters;
+  const [images, voices] = await Promise.all([findImages(supabase, ids), findVoices(supabase, ids)]);
+  return letters.map((letter) => {
+    const extra: Partial<Letter> = {};
+    if (images.has(letter.id)) extra.images = images.get(letter.id);
+    if (voices.has(letter.id)) extra.voice = voices.get(letter.id);
+    return Object.keys(extra).length ? { ...letter, ...extra } : letter;
+  });
+}
+
+async function findImages(supabase: SupabaseClient, ids: string[]) {
   const found = new Map<string, LetterImage[]>();
   // Small batches keep each answer well below the API's row limit.
   for (let start = 0; start < ids.length; start += 150) {
     const { data, error } = await supabase.rpc("slow_dating_post_images", { targets: ids.slice(start, start + 150) });
     // Letters still show without photos if the photo tables are not set up yet.
-    if (error || !data) return letters;
+    if (error || !data) return new Map<string, LetterImage[]>();
     for (const { id, post_id, width, height } of data as { id: string; post_id: string; width: number; height: number }[]) {
       const list = found.get(post_id) ?? [];
       list.push({ id, url: `/api/anh-thu/${id}`, width, height });
       found.set(post_id, list);
     }
   }
-  return letters.map((letter) => found.has(letter.id) ? { ...letter, images: found.get(letter.id) } : letter);
+  return found;
 }

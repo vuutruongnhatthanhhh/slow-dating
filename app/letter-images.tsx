@@ -6,7 +6,7 @@ import type { LetterImage } from "./letters";
 
 const shown = 2;
 
-function Viewer({ images, start, onClose }: { images: LetterImage[]; start: number; onClose: () => void }) {
+export function PhotoViewer({ images, start, onClose }: { images: LetterImage[]; start: number; onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const track = useRef<HTMLDivElement>(null);
   const [index, setIndex] = useState(start);
@@ -100,7 +100,7 @@ export default function LetterImages({ images }: { images?: LetterImage[] }) {
           </button>
         ))}
       </div>
-      {open !== null && <Viewer images={images} start={open} onClose={() => setOpen(null)} />}
+      {open !== null && <PhotoViewer images={images} start={open} onClose={() => setOpen(null)} />}
     </>
   );
 }
