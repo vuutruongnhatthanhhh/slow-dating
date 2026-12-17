@@ -176,13 +176,13 @@ export default function FishingGame({ profile, initialBottleCount, initialReleas
     event.preventDefault();
     if (busy.current || timer.current !== null) return;
     const letter = draft.trim();
-    if (!letter) {
-      setDraftError("Bạn viết vài dòng trước khi gửi nhé.");
-      draftField.current?.focus();
-      return;
-    }
     if (recording) {
       setDraftError("Bạn dừng thu âm trước khi gửi nhé.");
+      return;
+    }
+    if (!letter && !voice) {
+      setDraftError("Bạn viết vài dòng hoặc thu giọng nói trước khi gửi nhé.");
+      draftField.current?.focus();
       return;
     }
 
@@ -423,7 +423,7 @@ export default function FishingGame({ profile, initialBottleCount, initialReleas
                     ref={draftField}
                     value={draft}
                     rows={5}
-                    placeholder="Hôm nay mình muốn kể…"
+                    placeholder="Hôm nay mình muốn kể… hoặc thu giọng nói bên dưới"
                     aria-invalid={Boolean(draftError)}
                     aria-describedby={
                       draftError ? "letter-draft-error" : "letter-storage"
@@ -490,7 +490,7 @@ export default function FishingGame({ profile, initialBottleCount, initialReleas
                   />
                 </div>
                 <h2 id="dialog-title">Tâm sự ẩn danh</h2>
-                <blockquote>{reading.body}</blockquote>
+                {reading.body && <blockquote>{reading.body}</blockquote>}
                 <LetterVoice voice={reading.voice} />
                 <LetterImages images={reading.images} />
                 <p className="letter-signature">

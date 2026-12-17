@@ -9,7 +9,17 @@ export type Partner = {
   lastMessage: { body: string; mine: boolean } | null;
 };
 
-export type ChatMessage = { id: string; body: string; mine: boolean; createdAt: string; image?: LetterImage };
+export type ChatMessage = {
+  id: string;
+  body: string;
+  mine: boolean;
+  createdAt: string;
+  /** When it was last sent, edited or recalled. */
+  changedAt: string;
+  image?: LetterImage;
+  editedAt?: string;
+  recalled?: boolean;
+};
 
 export const messageImageBucket = "slow-dating-message-images";
 

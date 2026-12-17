@@ -76,8 +76,8 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
   if (uploadError) return Response.json({ error: "Chưa tải được ảnh lên. Bạn thử lại nhé." }, { status: 502 });
   const { data, error } = await admin.from("slow_dating_messages")
     .insert({ match_id: id, sender_id: auth.user.id, body, image_path: path, image_width: image.width, image_height: image.height })
-    .select("id, body, created_at, image_width, image_height")
-    .single<{ id: string; body: string; created_at: string; image_width: number; image_height: number }>();
+    .select("id, body, created_at, image_width, image_height, changed_at")
+    .single<{ id: string; body: string; created_at: string; image_width: number; image_height: number; changed_at: string }>();
   if (error || !data) {
     await storage.remove([path]);
     // The match was removed between the check and the insert.

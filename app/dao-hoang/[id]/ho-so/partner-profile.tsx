@@ -56,7 +56,7 @@ export default function PartnerProfile({ partner, letters }: {
                 {letters.map((letter) => (
                   <article key={letter.id} className="activity-card profile-post">
                     <time className="activity-topic" dateTime={letter.createdAt}>{calendarDate(letter.createdAt)}</time>
-                    <p>{letter.body}</p>
+                    {letter.body && <p>{letter.body}</p>}
                     <LetterVoice voice={letter.voice} />
                     <LetterImages images={letter.images} />
                     <PartnerFeedback letter={letter} />

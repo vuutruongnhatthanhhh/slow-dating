@@ -11,7 +11,7 @@ import Brand from "../brand";
 import LetterFeedback from "../game/letter-feedback";
 import LetterImages from "../letter-images";
 import LetterVoice from "../letter-voice";
-import { characters, type Letter } from "../letters";
+import { characters, letterPreview, type Letter } from "../letters";
 import { MusicToggle } from "../music";
 import { type Profile } from "../profile";
 
@@ -29,8 +29,8 @@ function ActivityLetter({ letter, comments, connection }: { letter: Letter; comm
   return (
     <article className="activity-card">
       <details className="activity-letter">
-        <summary><strong>{letter.body.replace(/\s+/g, " ").trim()}</strong></summary>
-        <p>{letter.body}</p>
+        <summary><strong>{letterPreview(letter.body)}</strong></summary>
+        {letter.body && <p>{letter.body}</p>}
         <LetterVoice voice={letter.voice} />
         <LetterImages images={letter.images} />
         <small>Một người xa lạ</small>
@@ -51,8 +51,8 @@ function CaughtLetter({ letter }: { letter: Letter }) {
   return (
     <article className="activity-card">
       <details className="activity-letter" onToggle={(event) => { if (event.currentTarget.open) setOpened(true); }}>
-        <summary><strong>{letter.body.replace(/\s+/g, " ").trim()}</strong></summary>
-        <p>{letter.body}</p>
+        <summary><strong>{letterPreview(letter.body)}</strong></summary>
+        {letter.body && <p>{letter.body}</p>}
         <LetterVoice voice={letter.voice} />
         <LetterImages images={letter.images} />
         <small>Một người xa lạ</small>
@@ -99,7 +99,7 @@ function DeleteLetter({ post, onDeleted }: { post: ProfileLetter; onDeleted: () 
           <div className="paper-inner">
             <div className="help-icon unmatch-icon"><Trash2 size={23} aria-hidden="true" /></div>
             <h2 id={`delete-${post.id}`}>Xóa tâm sự này?</h2>
-            <blockquote className="delete-preview">{post.body}</blockquote>
+            <blockquote className="delete-preview">{post.body || letterPreview(post.body)}</blockquote>
             <p className="wizard-description">
               {post.published
                 ? "Chai sẽ biến khỏi vịnh. Người đã câu được không xem lại được nữa, và ảnh, lượt thích, bình luận, lời mời kết nối của thư này cũng bị xóa."
@@ -134,7 +134,7 @@ function OwnLetter({ post }: { post: ProfileLetter }) {
         <span className="activity-topic">{post.published ? "Đã thả vào vịnh" : "Chỉ mình bạn"}</span>
         <DeleteLetter post={post} onDeleted={() => setDeleted(true)} />
       </div>
-      <p>{post.body}</p>
+      {post.body && <p>{post.body}</p>}
       <LetterVoice voice={post.voice} />
       <LetterImages images={post.images} />
       {post.published ? (

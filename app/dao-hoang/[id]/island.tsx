@@ -1,6 +1,8 @@
 "use client";
 
-import { ArrowLeft, ArrowRight, HeartCrack, HeartHandshake, ImagePlus, Send, UserRoundX, X } from "lucide-react";
+import {
+  ArrowLeft, ArrowRight, Check, HeartCrack, HeartHandshake, History, ImagePlus, MoreHorizontal, Pencil, Send, Undo2, UserRoundX, X,
+} from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -35,6 +37,21 @@ async function readPhoto(file: File): Promise<Photo | null> {
 }
 
 type Side = "me" | "partner";
+type Version = { body: string; writtenAt: string };
+
+const isPending = (message: ChatMessage) => message.id.startsWith("pending-");
+
+/** Puts sent, edited and recalled messages from the server into the list, keeping it in sending order. */
+function merge(list: ChatMessage[], incoming: ChatMessage[]) {
+  const byId = new Map(list.map((message) => [message.id, message]));
+  for (const message of incoming) {
+    const known = byId.get(message.id);
+    // A slower answer must not undo a newer change.
+    if (!known || isPending(known) || message.changedAt >= known.changedAt) byId.set(message.id, message);
+  }
+  return [...byId.values()].sort((a, b) =>
+    Number(isPending(a)) - Number(isPending(b)) || a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
+}
 
 function Person({ side, name, gender, avatar, bubble, href }: {
   side: Side; name: string; gender: Gender; avatar: string; bubble?: string; href?: string;
@@ -67,6 +84,17 @@ export default function Island({ profile, partner, initialMessages }: {
   // Local previews of photos being sent, freed when the island closes.
   const localUrls = useRef<string[]>([]);
   const [error, setError] = useState("");
+  // The message whose wording is being changed in the compose box, and the draft set aside meanwhile.
+  const [editing, setEditing] = useState<ChatMessage | null>(null);
+  const setAside = useRef("");
+  const [menuFor, setMenuFor] = useState<string | null>(null);
+  const [recalling, setRecalling] = useState<ChatMessage | null>(null);
+  const [recallBusy, setRecallBusy] = useState(false);
+  const [recallError, setRecallError] = useState("");
+  const recallRef = useRef<HTMLDialogElement>(null);
+  const [history, setHistory] = useState<{ message: ChatMessage; versions: Version[] | null; error: string } | null>(null);
+  const historyRef = useRef<HTMLDialogElement>(null);
+  const draftField = useRef<HTMLTextAreaElement>(null);
   const router = useRouter();
   const [confirming, setConfirming] = useState(false);
   const [unmatching, setUnmatching] = useState(false);
@@ -82,7 +110,7 @@ export default function Island({ profile, partner, initialMessages }: {
   const bubbleTimers = useRef<Partial<Record<Side, ReturnType<typeof setTimeout>>>>({});
   const myAvatar = profile.avatarUrl ?? characters[profile.gender].portrait;
   const partnerAvatar = partner.avatarUrl ?? characters[partner.gender].portrait;
-  const photos = messages.flatMap(({ id, image }) => image && !id.startsWith("pending-") ? [image] : []);
+  const photos = messages.flatMap((message) => message.image && !isPending(message) ? [message.image] : []);
   const profileHref = `/dao-hoang/${partner.matchId}/ho-so`;
 
   useEffect(() => {
@@ -96,8 +124,33 @@ export default function Island({ profile, partner, initialMessages }: {
   }, [confirming]);
 
   useEffect(() => {
+    if (recalling && recallRef.current && !recallRef.current.open) recallRef.current.showModal();
+  }, [recalling]);
+
+  useEffect(() => {
+    if (history && historyRef.current && !historyRef.current.open) historyRef.current.showModal();
+  }, [history]);
+
+  // A click anywhere else, or Escape, closes the message menu.
+  useEffect(() => {
+    if (!menuFor) return;
+    function close(event: Event) {
+      if (event instanceof KeyboardEvent ? event.key === "Escape"
+        : !(event.target instanceof Element && event.target.closest(".island-message-menu"))) setMenuFor(null);
+    }
+    document.addEventListener("pointerdown", close);
+    document.addEventListener("keydown", close);
+    return () => {
+      document.removeEventListener("pointerdown", close);
+      document.removeEventListener("keydown", close);
+    };
+  }, [menuFor]);
+
+  useEffect(() => {
     if (!ended) return;
     confirmRef.current?.close();
+    recallRef.current?.close();
+    historyRef.current?.close();
     if (endedRef.current && !endedRef.current.open) endedRef.current.showModal();
     const timer = setTimeout(() => router.replace("/game"), leaveAfter);
     return () => clearTimeout(timer);
@@ -116,8 +169,20 @@ export default function Island({ profile, partner, initialMessages }: {
     }
   }
 
-  function say(side: Side, body: string) {
+  // Which message each speech bubble shows, so a recall can take it down.
+  const bubbleSource = useRef<Partial<Record<Side, string>>>({});
+
+  function unsay(messageId: string) {
+    for (const side of ["me", "partner"] as const) {
+      if (bubbleSource.current[side] !== messageId) continue;
+      clearTimeout(bubbleTimers.current[side]);
+      setBubbles((old) => ({ ...old, [side]: undefined }));
+    }
+  }
+
+  function say(side: Side, body: string, messageId?: string) {
     clearTimeout(bubbleTimers.current[side]);
+    bubbleSource.current[side] = messageId;
     setBubbles((old) => ({ ...old, [side]: body }));
     bubbleTimers.current[side] = setTimeout(() => setBubbles((old) => ({ ...old, [side]: undefined })), bubbleFor);
   }
@@ -150,8 +215,9 @@ export default function Island({ profile, partner, initialMessages }: {
       if (stopped || waiting || document.hidden) return;
       waiting = true;
       try {
-        const known = latest.current.filter(({ id }) => !id.startsWith("pending-"));
-        const since = known.at(-1)?.createdAt;
+        // Ask for whatever changed since the newest change seen, so edits and recalls arrive too.
+        const since = latest.current.filter((message) => !isPending(message))
+          .reduce<string | undefined>((newest, { changedAt }) => !newest || changedAt > newest ? changedAt : newest, undefined);
         const response = await fetch(`/api/dao-hoang/${partner.matchId}/tin-nhan${since ? `?sau=${encodeURIComponent(since)}` : ""}`,
           { cache: "no-store" });
         if (response.status === 410) {
@@ -161,12 +227,12 @@ export default function Island({ profile, partner, initialMessages }: {
         }
         if (!response.ok || stopped) return;
         const { messages: incoming }: { messages: ChatMessage[] } = await response.json();
+        if (!incoming.length) return;
         const ids = new Set(latest.current.map(({ id }) => id));
-        const fresh = incoming.filter(({ id }) => !ids.has(id));
-        if (!fresh.length) return;
-        setMessages((old) => [...old, ...fresh.filter(({ id }) => !old.some((item) => item.id === id))]);
-        const heard = fresh.filter(({ mine }) => !mine).at(-1);
-        if (heard) say("partner", heard.body || photoSaid);
+        setMessages((old) => merge(old, incoming));
+        const heard = incoming.filter((message) => !ids.has(message.id) && !message.mine && !message.recalled).at(-1);
+        if (heard) say("partner", heard.body || photoSaid, heard.id);
+        incoming.filter(({ recalled }) => recalled).forEach(({ id }) => unsay(id));
       } catch {
         // The next poll tries again.
       } finally {
@@ -184,8 +250,114 @@ export default function Island({ profile, partner, initialMessages }: {
     };
   }, [partner.matchId]);
 
+  function startEditing(message: ChatMessage) {
+    setMenuFor(null);
+    if (!editing) setAside.current = draft;
+    setEditing(message);
+    setDraft(message.body);
+    setError("");
+    requestAnimationFrame(() => {
+      const field = draftField.current;
+      field?.focus();
+      field?.setSelectionRange(field.value.length, field.value.length);
+    });
+  }
+
+  function stopEditing() {
+    setEditing(null);
+    setDraft(setAside.current);
+    setAside.current = "";
+    setError("");
+  }
+
+  async function saveEdit() {
+    if (!editing || ended || unmatching) return;
+    const target = editing;
+    const body = draft.trim();
+    if (body === target.body) {
+      stopEditing();
+      return;
+    }
+    if (!body) {
+      setError("Bạn nhập tin nhắn trước khi lưu nhé. Muốn gỡ tin nhắn thì chọn Thu hồi.");
+      return;
+    }
+    if (body.length > messageMaxLength) {
+      setError(`Tin nhắn tối đa ${messageMaxLength} ký tự.`);
+      return;
+    }
+    const now = new Date().toISOString();
+    setMessages((old) => old.map((item) => item.id === target.id ? { ...item, body, editedAt: now, changedAt: now } : item));
+    stopEditing();
+    try {
+      const response = await fetch(`/api/dao-hoang/${partner.matchId}/tin-nhan/${target.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ body }),
+      });
+      if (response.status === 410) {
+        setEnded(true);
+        return;
+      }
+      const result: { message?: ChatMessage; error?: string } = await response.json().catch(() => ({}));
+      const saved = result.message;
+      if (!response.ok || !saved) throw new Error(result.error);
+      setMessages((old) => merge(old, [saved]));
+    } catch (problem) {
+      setMessages((old) => old.map((item) => item.id === target.id ? target : item));
+      setError(problem instanceof Error && problem.message ? problem.message : "Chưa sửa được tin nhắn. Bạn thử lại nhé.");
+    }
+  }
+
+  async function recall() {
+    const target = recalling;
+    if (!target) return;
+    setRecallBusy(true);
+    setRecallError("");
+    try {
+      const response = await fetch(`/api/dao-hoang/${partner.matchId}/tin-nhan/${target.id}`, { method: "DELETE" });
+      if (response.status === 410) {
+        setEnded(true);
+        return;
+      }
+      if (!response.ok) {
+        const result: { error?: string } = await response.json().catch(() => ({}));
+        throw new Error(result.error);
+      }
+      const now = new Date().toISOString();
+      setMessages((old) => old.map((item) => item.id === target.id
+        ? { id: item.id, body: "", mine: item.mine, createdAt: item.createdAt, changedAt: now, recalled: true }
+        : item));
+      if (editing?.id === target.id) stopEditing();
+      unsay(target.id);
+      recallRef.current?.close();
+    } catch (problem) {
+      setRecallError(problem instanceof Error && problem.message ? problem.message : "Chưa thu hồi được tin nhắn. Bạn thử lại nhé.");
+    } finally {
+      setRecallBusy(false);
+    }
+  }
+
+  async function openHistory(message: ChatMessage) {
+    setHistory({ message, versions: null, error: "" });
+    try {
+      const response = await fetch(`/api/dao-hoang/${partner.matchId}/tin-nhan/${message.id}/lich-su`, { cache: "no-store" });
+      const result: { versions?: Version[]; error?: string } = await response.json().catch(() => ({}));
+      if (!response.ok || !result.versions) throw new Error(result.error);
+      const versions = result.versions;
+      setHistory((old) => old?.message.id === message.id ? { ...old, versions } : old);
+    } catch (problem) {
+      const text = problem instanceof Error && problem.message ? problem.message : "Chưa tải được lịch sử chỉnh sửa.";
+      setHistory((old) => old?.message.id === message.id ? { ...old, error: text } : old);
+    }
+  }
+
   async function send(event?: FormEvent) {
     event?.preventDefault();
+    if (editing) {
+      void saveEdit();
+      return;
+    }
     const body = draft.trim();
     const sending = photo;
     if ((!body && !sending) || ended || unmatching) return;
@@ -193,14 +365,15 @@ export default function Island({ profile, partner, initialMessages }: {
       setError(`Tin nhắn tối đa ${messageMaxLength} ký tự.`);
       return;
     }
-    const pending: ChatMessage = { id: `pending-${crypto.randomUUID()}`, body, mine: true, createdAt: new Date().toISOString() };
+    const sentAt = new Date().toISOString();
+    const pending: ChatMessage = { id: `pending-${crypto.randomUUID()}`, body, mine: true, createdAt: sentAt, changedAt: sentAt };
     if (sending) pending.image = { id: pending.id, url: sending.url, width: sending.width, height: sending.height };
     stuckToBottom.current = true;
     setMessages((old) => [...old, pending]);
     setDraft("");
     setPhoto(null);
     setError("");
-    say("me", body || photoSaid);
+    say("me", body || photoSaid, pending.id);
     try {
       let request: RequestInit;
       if (sending) {
@@ -220,9 +393,8 @@ export default function Island({ profile, partner, initialMessages }: {
       }
       const saved = result.message;
       if (!response.ok || !saved) throw new Error(result.error);
-      setMessages((old) => old.some(({ id }) => id === saved.id)
-        ? old.filter(({ id }) => id !== pending.id)
-        : old.map((item) => item.id === pending.id ? saved : item));
+      setMessages((old) => merge(old.filter(({ id }) => id !== pending.id), [saved]));
+      if (bubbleSource.current.me === pending.id) bubbleSource.current.me = saved.id;
     } catch (problem) {
       setMessages((old) => old.filter(({ id }) => id !== pending.id));
       setDraft((current) => current || body);
@@ -232,6 +404,11 @@ export default function Island({ profile, partner, initialMessages }: {
   }
 
   function sendOnEnter(event: KeyboardEvent<HTMLTextAreaElement>) {
+    if (event.key === "Escape" && editing) {
+      event.preventDefault();
+      stopEditing();
+      return;
+    }
     // Vietnamese input methods use Enter while composing, so only a finished line is sent.
     if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
       event.preventDefault();
@@ -281,9 +458,34 @@ export default function Island({ profile, partner, initialMessages }: {
             <li className="island-empty">Hai bạn đã cùng lên đảo. Gửi lời chào đầu tiên tới {partner.name} nhé!</li>
           )}
           {messages.map((message) => (
-            <li key={message.id} className={message.mine ? "mine" : undefined} data-pending={message.id.startsWith("pending-") || undefined}>
+            <li key={message.id} className={message.mine ? "mine" : undefined} data-pending={isPending(message) || undefined}
+              data-editing={editing?.id === message.id || undefined}>
+              {message.recalled ? (
+                <p className="island-recalled">{message.mine ? "Bạn đã thu hồi một tin nhắn" : "Tin nhắn đã được thu hồi"}</p>
+              ) : <>
+              {message.mine && !isPending(message) && (
+                <div className="island-message-menu">
+                  <button type="button" className="island-more" aria-label="Tùy chọn tin nhắn" aria-expanded={menuFor === message.id}
+                    disabled={ended || unmatching} onClick={() => setMenuFor(menuFor === message.id ? null : message.id)}>
+                    <MoreHorizontal size={16} aria-hidden="true" />
+                  </button>
+                  {menuFor === message.id && (
+                    <div className="island-message-actions" role="group" aria-label="Tùy chọn tin nhắn">
+                      {/* A photo message can only be recalled, and a text message edited once. */}
+                      {!message.image && !message.editedAt && (
+                        <button type="button" onClick={() => startEditing(message)}>
+                          <Pencil size={14} aria-hidden="true" /> Chỉnh sửa
+                        </button>
+                      )}
+                      <button type="button" onClick={() => { setMenuFor(null); setRecallError(""); setRecalling(message); }}>
+                        <Undo2 size={14} aria-hidden="true" /> Thu hồi
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
               {message.image && (
-                <button type="button" className="island-photo" disabled={message.id.startsWith("pending-")}
+                <button type="button" className="island-photo" disabled={isPending(message)}
                   onClick={() => setViewing(photos.findIndex(({ id }) => id === message.image?.id))} aria-label="Xem ảnh">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img src={message.image.url} width={message.image.width} height={message.image.height} alt=""
@@ -295,40 +497,53 @@ export default function Island({ profile, partner, initialMessages }: {
                 </button>
               )}
               {message.body && <p>{message.body}</p>}
-              <time dateTime={message.createdAt}>
-                {message.id.startsWith("pending-") ? "Đang gửi…" : messageTime(message.createdAt)}
-              </time>
+              </>}
+              <div className="island-message-meta">
+                <time dateTime={message.createdAt}>{isPending(message) ? "Đang gửi…" : messageTime(message.createdAt)}</time>
+                {message.editedAt && !message.recalled && (
+                  <button type="button" className="island-edited" onClick={() => void openHistory(message)}
+                    title="Xem lịch sử chỉnh sửa">· Đã chỉnh sửa</button>
+                )}
+              </div>
             </li>
           ))}
         </ol>
         <form className="island-compose" onSubmit={send}>
           {error && <p className="form-error" role="alert">{error}</p>}
-          {photo && (
+          {editing && (
+            <div className="island-editing">
+              <Pencil size={14} aria-hidden="true" />
+              <span>Đang chỉnh sửa tin nhắn</span>
+              <button type="button" onClick={stopEditing} aria-label="Hủy chỉnh sửa"><X size={15} /></button>
+            </div>
+          )}
+          {photo && !editing && (
             <figure className="island-compose-photo">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img src={photo.url} alt="Ảnh sắp gửi" />
               <button type="button" onClick={() => setPhoto(null)} aria-label="Bỏ ảnh"><X size={14} /></button>
             </figure>
           )}
-          <label className="island-attach" title="Gửi ảnh" aria-disabled={ended || unmatching || undefined}>
+          <label className="island-attach" title="Gửi ảnh" aria-disabled={ended || unmatching || Boolean(editing) || undefined}>
             <ImagePlus size={19} aria-hidden="true" />
             <span className="visually-hidden">Chọn ảnh để gửi</span>
-            <input className="visually-hidden" type="file" accept="image/*" disabled={ended || unmatching}
+            <input className="visually-hidden" type="file" accept="image/*" disabled={ended || unmatching || Boolean(editing)}
               onChange={(event) => { void pickPhoto(event.target.files?.[0]); event.target.value = ""; }} />
           </label>
           <label htmlFor="island-draft" className="visually-hidden">Tin nhắn cho {partner.name}</label>
-          <textarea id="island-draft" rows={2} value={draft} maxLength={messageMaxLength} placeholder={`Nhắn cho ${partner.name}…`}
+          <textarea id="island-draft" ref={draftField} rows={2} value={draft} maxLength={messageMaxLength} placeholder={`Nhắn cho ${partner.name}…`}
             onChange={(event) => setDraft(event.target.value)} onKeyDown={sendOnEnter} disabled={ended || unmatching}
             onPaste={(event) => {
-              const pasted = [...event.clipboardData.files].find(({ type }) => type.startsWith("image/"));
+              const pasted = editing ? undefined : [...event.clipboardData.files].find(({ type }) => type.startsWith("image/"));
               if (pasted) {
                 event.preventDefault();
                 void pickPhoto(pasted);
               }
             }} />
-          <button type="submit" className="button button-green" disabled={(!draft.trim() && !photo) || ended || unmatching}
-            aria-label="Gửi tin nhắn">
-            <Send size={17} aria-hidden="true" />
+          <button type="submit" className="button button-green"
+            disabled={(editing ? !draft.trim() : !draft.trim() && !photo) || ended || unmatching}
+            aria-label={editing ? "Lưu chỉnh sửa" : "Gửi tin nhắn"}>
+            {editing ? <Check size={18} aria-hidden="true" /> : <Send size={17} aria-hidden="true" />}
           </button>
         </form>
       </aside>
@@ -353,6 +568,68 @@ export default function Island({ profile, partner, initialMessages }: {
                 {unmatching ? "Đang hủy…" : "Hủy kết nối"}
               </button>
             </div>
+          </div>
+        )}
+      </dialog>
+
+      <dialog ref={recallRef} className="paper-dialog" aria-labelledby="recall-title"
+        onClose={() => { setRecalling(null); setRecallError(""); }}
+        onCancel={(event) => { if (recallBusy) event.preventDefault(); }}>
+        {recalling && (
+          <div className="paper-inner">
+            <div className="help-icon unmatch-icon"><Undo2 size={23} aria-hidden="true" /></div>
+            <h2 id="recall-title">Thu hồi tin nhắn này?</h2>
+            {(recalling.body || recalling.image) && (
+              <blockquote className="delete-preview">{recalling.body || "Một tấm ảnh"}</blockquote>
+            )}
+            <p className="wizard-description">
+              Tin nhắn{recalling.image ? " và ảnh" : ""} sẽ bị gỡ với cả hai bạn, kể cả lịch sử chỉnh sửa. {partner.name} sẽ thấy
+              “Tin nhắn đã được thu hồi”.
+            </p>
+            {recallError && <p className="form-error" role="alert">{recallError}</p>}
+            <div className="unmatch-actions">
+              <button type="button" className="button compose-button" onClick={() => recallRef.current?.close()} disabled={recallBusy}>
+                Giữ lại
+              </button>
+              <button type="button" className="button button-danger" onClick={() => void recall()} disabled={recallBusy}>
+                {recallBusy ? "Đang thu hồi…" : "Thu hồi"}
+              </button>
+            </div>
+          </div>
+        )}
+      </dialog>
+
+      <dialog ref={historyRef} className="paper-dialog" aria-labelledby="history-title" onClose={() => setHistory(null)}
+        onClick={(event) => { if (event.target === event.currentTarget) event.currentTarget.close(); }}>
+        {history && (
+          <div className="paper-inner">
+            <button type="button" className="icon-button close-dialog" onClick={() => historyRef.current?.close()} aria-label="Đóng">
+              <X size={18} />
+            </button>
+            <div className="help-icon"><History size={23} aria-hidden="true" /></div>
+            <h2 id="history-title">Lịch sử chỉnh sửa</h2>
+            {history.error ? <p className="form-error" role="alert">{history.error}</p>
+              : !history.versions ? <p className="wizard-description">Đang tải…</p>
+                : (
+                  <ol className="message-history">
+                    {history.versions.map((version, index) => (
+                      <li key={index}>
+                        <span>{index === 0 ? "Bản gốc" : `Bản sửa ${index}`} · {messageTime(version.writtenAt)}</span>
+                        <p>{version.body || "(không có chữ)"}</p>
+                      </li>
+                    ))}
+                    {(() => {
+                      // The current wording comes from the list, which polling keeps up to date.
+                      const now = messages.find(({ id }) => id === history.message.id) ?? history.message;
+                      return (
+                        <li className="current">
+                          <span>Hiện tại{now.editedAt ? ` · ${messageTime(now.editedAt)}` : ""}</span>
+                          <p>{now.recalled ? "Tin nhắn đã được thu hồi" : now.body || "(không có chữ)"}</p>
+                        </li>
+                      );
+                    })()}
+                  </ol>
+                )}
           </div>
         )}
       </dialog>

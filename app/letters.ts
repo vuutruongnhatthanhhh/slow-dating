@@ -15,6 +15,11 @@ export const letterImageBucket = "slow-dating-letter-images";
 export const maxVoiceSeconds = 60;
 export const letterVoiceBucket = "slow-dating-letter-voices";
 
+/** One line for a letter in a list; a letter may be only a voice recording. */
+export function letterPreview(body: string) {
+  return body.replace(/\s+/g, " ").trim() || "Tâm sự bằng giọng nói";
+}
+
 export function voiceTime(ms: number) {
   const seconds = Math.max(0, Math.round(ms / 1000));
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;

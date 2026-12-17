@@ -30,11 +30,12 @@ export async function catchLetter() {
 export async function saveSentLetter(form: FormData) {
   const auth = await authenticatedClient();
   if (!auth) return { error: needsLogin };
-  const body = form.get("body");
-  if (typeof body !== "string" || !body.trim()) return { error: "Bạn viết vài dòng trước khi gửi nhé." };
+  const text = form.get("body");
+  const body = typeof text === "string" ? text.trim() : "";
   const files = form.getAll("images").filter((file): file is File => file instanceof File && file.size > 0);
   const recording = form.get("voice");
   const hasVoice = recording instanceof File && recording.size > 0;
+  if (!body && !hasVoice) return { error: "Bạn viết vài dòng hoặc thu giọng nói trước khi gửi nhé." };
 
   // Photos and the recording are checked before the letter is saved, so a bad file never leaves a half-sent letter.
   const admin = files.length || hasVoice ? adminSupabase() : null;
@@ -54,8 +55,11 @@ export async function saveSentLetter(form: FormData) {
     voice = processed;
   }
 
-  const { data: post, error } = await auth.supabase.from("slow_dating_posts").insert({ body: body.trim(), published: true })
-    .select("id").single<{ id: string }>();
+  // A letter with no text is saved with the secret key, since the recording checked above is all there is to it.
+  const { data: post, error } = await (body
+    ? auth.supabase.from("slow_dating_posts").insert({ body, published: true })
+    : admin!.from("slow_dating_posts").insert({ user_id: auth.user.id, body: "", published: true })
+  ).select("id").single<{ id: string }>();
   if (error || !post) return { error: "Chưa gửi được lá thư. Bạn thử lại nhé." };
   if (admin && voice) {
     const voicePath = await storeLetterVoice(admin, post.id, voice);
